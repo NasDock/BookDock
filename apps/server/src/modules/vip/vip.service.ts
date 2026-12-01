@@ -2,6 +2,7 @@ import {
   Inject,
   Injectable,
   BadRequestException,
+  InternalServerErrorException,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -101,18 +102,18 @@ export class VipService {
     codeStore.delete(phone);
 
     // Find or create user
-    const user = await this.findOrCreateVipUser(phone);
+    const member = await this.findOrCreateVipUser(phone, code);
 
-    // Generate token
-    const token = this.generateToken(user.id);
+    // 生成 token（token 绑定的是 User.id，不是 vip_members.id）
+    const token = this.generateToken(member.userId, member.phone);
 
     return {
       token,
-      userId: user.id,
-      phone: user.phone,
-      level: user.level,
-      isVip: user.level !== 'free',
-      expiredAt: user.expiredAt?.toISOString() ?? null,
+      userId: member.userId,
+      phone: member.phone,
+      level: member.level,
+      isVip: member.level !== 'free' && (!member.expiredAt || member.expiredAt > new Date()),
+      expiredAt: member.expiredAt?.toISOString() ?? null,
     };
   }
 
@@ -138,7 +139,7 @@ export class VipService {
       userId: user.userId,
       phone: user.phone,
       level: user.level,
-      isVip: user.level !== 'free',
+      isVip: user.level !== 'free' && (!user.expiredAt || user.expiredAt > new Date()),
       expiredAt: user.expiredAt?.toISOString() ?? null,
     };
   }
@@ -273,6 +274,21 @@ export class VipService {
         ? new Date(Date.now() + 365 * 24 * 3600 * 1000)
         : null; // null = permanent
 
+    // vip_members.phone 是唯一列，不能再用空串（第二个付费用户会触发唯一约束冲突）
+    const owner = await this.prisma.user.findUnique({
+      where: { id: order.userId },
+      select: { phone: true },
+    });
+    let phone = owner?.phone || `uid:${order.userId}`;
+    if (owner?.phone) {
+      const phoneOwner = await this.prisma.vipMember.findUnique({
+        where: { phone: owner.phone },
+      });
+      if (phoneOwner && phoneOwner.userId !== order.userId) {
+        phone = `uid:${order.userId}`;
+      }
+    }
+
     await this.prisma.vipMember.upsert({
       where: { userId: order.userId },
       update: {
@@ -281,7 +297,7 @@ export class VipService {
       },
       create: {
         userId: order.userId,
-        phone: '', // phone stored separately
+        phone,
         level: order.productId,
         expiredAt,
       },
@@ -293,30 +309,64 @@ export class VipService {
   // =====================
   // Private helpers
   // =====================
-  private async findOrCreateVipUser(phone: string) {
+  /**
+   * 会员身份必须挂在真实用户上：vip_members.user_id 有外键指向 users.id，
+   * 之前这里写的是随机 UUID，导致手机号会员登录必然 500（外键约束失败）。
+   * 口径与 auth.registerWithPhone 对齐：没有手机号账号就建一个（username=手机号）。
+   */
+  private async findOrCreateVipUser(phone: string, code?: string) {
+    let account = await this.prisma.user.findUnique({ where: { phone } });
+
+    if (!account) {
+      const bcrypt = await import('bcryptjs');
+      account = await this.prisma.user.create({
+        data: {
+          phone,
+          username: phone,
+          email: `${phone}@phone.local`,
+          passwordHash: await bcrypt.hash(`${phone}${code ?? ''}`, 12),
+          role: 'user',
+        },
+      });
+    }
+
+    // 已有会员行则复用
     let member = await this.prisma.vipMember.findUnique({
-      where: { phone },
+      where: { userId: account.id },
     });
 
     if (!member) {
-      // Create new user with free level
-      member = await this.prisma.vipMember.create({
-        data: {
-          userId: crypto.randomUUID(),
-          phone,
-          level: 'free',
-          expiredAt: null,
-        },
-      });
+      const phoneOwner = await this.prisma.vipMember.findUnique({ where: { phone } });
+      if (phoneOwner) {
+        // 该手机号的会员行已挂在别的账号上：迁到当前账号（user_id 唯一）
+        await this.prisma.vipMember.update({
+          where: { id: phoneOwner.id },
+          data: { userId: account.id },
+        });
+        member = await this.prisma.vipMember.findUnique({ where: { userId: account.id } });
+      } else {
+        member = await this.prisma.vipMember.create({
+          data: {
+            userId: account.id,
+            phone,
+            level: 'free',
+            expiredAt: null,
+          },
+        });
+      }
+    }
+
+    if (!member) {
+      throw new InternalServerErrorException('Failed to resolve VIP membership');
     }
 
     return member;
   }
 
-  private generateToken(userId: string): string {
+  private generateToken(userId: string, phone = ''): string {
     const token = crypto.randomBytes(32).toString('hex');
     const expiresAt = Date.now() + TOKEN_EXPIRY_MS;
-    tokenStore.set(token, { userId, phone: '', expiresAt });
+    tokenStore.set(token, { userId, phone, expiresAt });
     return token;
   }
 

@@ -10,6 +10,10 @@ import {
   Modal,
   TextInput,
   ScrollView,
+  Alert,
+  KeyboardAvoidingView,
+  Keyboard,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
@@ -42,6 +46,8 @@ export function AdminUsersScreen() {
   const [showDetail, setShowDetail] = useState(false);
   const [showVipModal, setShowVipModal] = useState(false);
   const [vipEdit, setVipEdit] = useState({ level: 'free', expiredAt: '' });
+  const [savingVip, setSavingVip] = useState(false);
+  const [vipKeyboardVisible, setVipKeyboardVisible] = useState(false);
 
   const theme = getTheme();
   const styles = createStyles(theme);
@@ -88,6 +94,73 @@ export function AdminUsersScreen() {
       expiredAt: user.vipExpiredAt ? new Date(user.vipExpiredAt).toISOString().slice(0, 16) : '',
     });
     setShowVipModal(true);
+  };
+
+  // 会员弹窗内的日期输入需要键盘规避（对齐登录/举报弹窗的方案）
+  useEffect(() => {
+    const showSub = Keyboard.addListener('keyboardDidShow', () => setVipKeyboardVisible(true));
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => setVipKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  const closeVipModal = () => {
+    if (vipKeyboardVisible) {
+      // 键盘可见时先收键盘，不直接关弹窗（否则键盘和弹窗一起消失）
+      Keyboard.dismiss();
+      return;
+    }
+    setShowVipModal(false);
+  };
+
+  const handleSaveVip = async () => {
+    if (!selectedUser || savingVip) return;
+
+    const level = vipEdit.level as 'free' | 'year' | 'lifetime';
+    let expiredAt: string | null = null;
+
+    if (level === 'year') {
+      const raw = vipEdit.expiredAt.trim();
+      if (!raw) {
+        Alert.alert('请填写到期时间', '年费会员需要设置到期日期（YYYY-MM-DD）');
+        return;
+      }
+      if (!/^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?$/.test(raw)) {
+        Alert.alert('日期格式不对', '请使用 YYYY-MM-DD 格式');
+        return;
+      }
+      const parsed = new Date(raw);
+      if (isNaN(parsed.getTime())) {
+        Alert.alert('日期无效', '请检查到期日期');
+        return;
+      }
+      expiredAt = parsed.toISOString();
+    }
+
+    setSavingVip(true);
+    try {
+      const apiClient = getApiClient();
+      const response = await apiClient.updateUserVip(selectedUser.id, { level, expiredAt });
+      if (response?.success) {
+        Keyboard.dismiss();
+        setShowVipModal(false);
+        await fetchUsers(search, page);
+        Alert.alert(
+          '已保存',
+          `${selectedUser.displayName || selectedUser.username} 的会员等级已更新为 ${
+            level === 'free' ? '免费用户' : level === 'year' ? '年费会员' : '永久会员'
+          }`,
+        );
+      } else {
+        Alert.alert('保存失败', response?.message || '请稍后重试');
+      }
+    } catch (err: any) {
+      Alert.alert('保存失败', err?.response?.data?.message || err?.message || '网络错误');
+    } finally {
+      setSavingVip(false);
+    }
   };
 
   const formatDate = (dateStr?: string) => {
@@ -273,59 +346,74 @@ export function AdminUsersScreen() {
 
       {/* VIP Modal */}
       {showVipModal && selectedUser && (
-        <Modal visible={showVipModal} animationType="slide" transparent>
-          <View style={styles.modalOverlay}>
-            <View style={styles.modalContent}>
-              <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>会员管理</Text>
-                <TouchableOpacity onPress={() => setShowVipModal(false)}>
-                  <Ionicons name="close" size={24} color={theme.text} />
-                </TouchableOpacity>
-              </View>
-              <View style={styles.modalBody}>
-                <Text style={styles.vipUserName}>{selectedUser.displayName || selectedUser.username}</Text>
-
-                <Text style={styles.inputLabel}>会员等级</Text>
-                <View style={styles.vipOptions}>
-                  {['free', 'year', 'lifetime'].map((level) => (
-                    <TouchableOpacity
-                      key={level}
-                      style={[styles.vipOption, vipEdit.level === level && styles.vipOptionSelected]}
-                      onPress={() => setVipEdit((v) => ({ ...v, level }))}
-                    >
-                      <Text style={[styles.vipOptionText, vipEdit.level === level && styles.vipOptionTextSelected]}>
-                        {level === 'free' ? '免费用户' : level === 'year' ? '👑 年费会员' : '👑 永久会员'}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
+        <Modal visible={showVipModal} animationType="slide" transparent onRequestClose={closeVipModal}>
+          <KeyboardAvoidingView
+            style={styles.modalOverlay}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          >
+            <ScrollView
+              style={styles.vipModalScroll}
+              contentContainerStyle={styles.vipModalScrollContent}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+            >
+              <View style={styles.modalContent}>
+                <View style={styles.modalHeader}>
+                  <Text style={styles.modalTitle}>会员管理</Text>
+                  <TouchableOpacity onPress={closeVipModal}>
+                    <Ionicons name="close" size={24} color={theme.text} />
+                  </TouchableOpacity>
                 </View>
+                <View style={styles.modalBody}>
+                  <Text style={styles.vipUserName}>{selectedUser.displayName || selectedUser.username}</Text>
 
-                {vipEdit.level !== 'lifetime' && (
-                  <>
-                    <Text style={styles.inputLabel}>到期时间</Text>
-                    <TextInput
-                      style={styles.dateInput}
-                      placeholder="YYYY-MM-DD"
-                      placeholderTextColor={theme.textSecondary}
-                      value={vipEdit.expiredAt}
-                      onChangeText={(text) => setVipEdit((v) => ({ ...v, expiredAt: text }))}
-                    />
-                  </>
-                )}
+                  <Text style={styles.inputLabel}>会员等级</Text>
+                  <View style={styles.vipOptions}>
+                    {(['free', 'year', 'lifetime'] as const).map((level) => (
+                      <TouchableOpacity
+                        key={level}
+                        style={[styles.vipOption, vipEdit.level === level && styles.vipOptionSelected]}
+                        onPress={() => setVipEdit((v) => ({ ...v, level }))}
+                      >
+                        <Text style={[styles.vipOptionText, vipEdit.level === level && styles.vipOptionTextSelected]}>
+                          {level === 'free' ? '免费用户' : level === 'year' ? '👑 年费会员' : '👑 永久会员'}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+
+                  {vipEdit.level !== 'lifetime' && (
+                    <>
+                      <Text style={styles.inputLabel}>到期时间</Text>
+                      <TextInput
+                        style={styles.dateInput}
+                        placeholder="YYYY-MM-DD"
+                        placeholderTextColor={theme.textSecondary}
+                        value={vipEdit.expiredAt}
+                        onChangeText={(text) => setVipEdit((v) => ({ ...v, expiredAt: text }))}
+                      />
+                    </>
+                  )}
+                </View>
+                <View style={styles.modalFooter}>
+                  <TouchableOpacity style={styles.modalBtn} onPress={closeVipModal}>
+                    <Text style={styles.modalBtnText}>取消</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.modalBtn, styles.modalBtnPrimary, savingVip && styles.modalBtnDisabled]}
+                    onPress={handleSaveVip}
+                    disabled={savingVip}
+                  >
+                    {savingVip ? (
+                      <ActivityIndicator size="small" color="#fff" />
+                    ) : (
+                      <Text style={[styles.modalBtnText, styles.modalBtnPrimaryText]}>保存</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
               </View>
-              <View style={styles.modalFooter}>
-                <TouchableOpacity style={styles.modalBtn} onPress={() => setShowVipModal(false)}>
-                  <Text style={styles.modalBtnText}>取消</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={[styles.modalBtn, styles.modalBtnPrimary]} onPress={() => {
-                  // TODO: implement save
-                  setShowVipModal(false);
-                }}>
-                  <Text style={[styles.modalBtnText, styles.modalBtnPrimaryText]}>保存</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
+            </ScrollView>
+          </KeyboardAvoidingView>
         </Modal>
       )}
     </SafeAreaView>
@@ -551,6 +639,13 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       backgroundColor: 'rgba(0,0,0,0.5)',
       justifyContent: 'flex-end',
     },
+    vipModalScroll: {
+      flex: 1,
+    },
+    vipModalScrollContent: {
+      flexGrow: 1,
+      justifyContent: 'flex-end',
+    },
     modalContent: {
       backgroundColor: theme.card,
       borderTopLeftRadius: 24,
@@ -593,6 +688,9 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     modalBtnPrimary: {
       backgroundColor: '#3b82f6',
+    },
+    modalBtnDisabled: {
+      opacity: 0.6,
     },
     modalBtnPrimaryText: {
       color: '#fff',

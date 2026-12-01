@@ -57,6 +57,7 @@ export class AdminService {
         orderBy: { createdAt: 'desc' },
         include: {
           _count: { select: { collections: true, readingProgress: true, bookmarks: true } },
+          vipMember: true,
         },
       }),
       this.prisma.user.count({ where }),
@@ -90,6 +91,7 @@ export class AdminService {
       },
       include: {
         _count: { select: { collections: true, readingProgress: true, bookmarks: true } },
+        vipMember: true,
       },
     });
 
@@ -101,6 +103,7 @@ export class AdminService {
       where: { id: userId },
       include: {
         _count: { select: { collections: true, readingProgress: true, bookmarks: true } },
+        vipMember: true,
       },
     });
 
@@ -129,8 +132,47 @@ export class AdminService {
       },
       include: {
         _count: { select: { collections: true, readingProgress: true, bookmarks: true } },
+        vipMember: true,
       },
     });
+
+    // 会员等级变更（管理员手动发放 / 取消）
+    if (dto.vipLevel !== undefined || dto.vipExpiredAt !== undefined) {
+      const level = dto.vipLevel ?? 'free';
+      const expiredAt =
+        dto.vipExpiredAt === null || dto.vipExpiredAt === undefined
+          ? null
+          : new Date(dto.vipExpiredAt);
+
+      const existing = await this.prisma.vipMember.findUnique({
+        where: { userId: targetUserId },
+      });
+      const phone = existing?.phone || (await this.resolveVipPhone(targetUserId, user.phone));
+
+      await this.prisma.vipMember.upsert({
+        where: { userId: targetUserId },
+        create: {
+          userId: targetUserId,
+          phone,
+          level,
+          expiredAt,
+        },
+        update: {
+          ...(dto.vipLevel !== undefined && { level }),
+          ...(dto.vipExpiredAt !== undefined && { expiredAt }),
+        },
+      });
+
+      // 重新查一次，保证返回体里的会员字段是变更后的值
+      const refreshed = await this.prisma.user.findUnique({
+        where: { id: targetUserId },
+        include: {
+          _count: { select: { collections: true, readingProgress: true, bookmarks: true } },
+          vipMember: true,
+        },
+      });
+      if (refreshed) return this.toAdminUser(refreshed);
+    }
 
     return this.toAdminUser(user);
   }
@@ -307,8 +349,22 @@ export class AdminService {
       isActive: u.isActive,
       lastLoginAt: u.lastLoginAt || undefined,
       createdAt: u.createdAt,
+      vipLevel: u.vipMember?.level || 'free',
+      vipExpiredAt: u.vipMember?.expiredAt || null,
       _count: u._count,
     };
+  }
+
+  /**
+   * vip_members.phone 是唯一列：优先用用户手机号，若该手机号已被另一个会员账号占用
+   * （手机号登录会创建独立 vipMember 行），则回退到 uid:<userId> 占位，避免唯一约束冲突。
+   */
+  private async resolveVipPhone(userId: string, userPhone?: string | null): Promise<string> {
+    if (userPhone) {
+      const owner = await this.prisma.vipMember.findUnique({ where: { phone: userPhone } });
+      if (!owner || owner.userId === userId) return userPhone;
+    }
+    return `uid:${userId}`;
   }
 
   // ── System Config ──────────────────────────────────────────────────────────

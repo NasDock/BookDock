@@ -82,6 +82,10 @@ export interface User {
   lastLoginAt?: string;
   storageUsed?: number;
   storageLimit?: number;
+  /** VIP 会员等级：free=免费用户 / year=年费会员 / lifetime=永久会员 */
+  vipLevel?: 'free' | 'year' | 'lifetime';
+  /** VIP 到期时间（ISO 字符串），null/undefined = 永久有效 */
+  vipExpiredAt?: string | null;
 }
 
 export interface ReadingSession {
@@ -520,6 +524,18 @@ class ApiClient {
 
   async updateUser(id: string, userData: Partial<User>): Promise<ApiResponse<User>> {
     const { data } = await this.client.put(`/admin/users/${id}`, userData);
+    return data;
+  }
+
+  /** 管理员设置用户会员等级（free / year / lifetime），expiredAt 为 null 表示永久有效 */
+  async updateUserVip(
+    id: string,
+    vip: { level: 'free' | 'year' | 'lifetime'; expiredAt?: string | null },
+  ): Promise<ApiResponse<User>> {
+    const { data } = await this.client.put(`/admin/users/${id}`, {
+      vipLevel: vip.level,
+      vipExpiredAt: vip.expiredAt ?? null,
+    });
     return data;
   }
 

@@ -12,6 +12,7 @@ import {
   MinLength,
   MaxLength,
   IsDateString,
+  IsIn,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -92,6 +93,22 @@ export class UpdateUserDto {
   @IsString()
   @IsOptional()
   preferences?: string; // JSON string
+
+  @ApiPropertyOptional({
+    enum: ['free', 'year', 'lifetime'],
+    description: 'VIP 会员等级（free=免费用户 / year=年费会员 / lifetime=永久会员）',
+  })
+  @IsString()
+  @IsIn(['free', 'year', 'lifetime'])
+  @IsOptional()
+  vipLevel?: string;
+
+  @ApiPropertyOptional({
+    description: 'VIP 到期时间（ISO 字符串），null = 永久有效；仅 vipLevel=year 时需要',
+  })
+  @IsString()
+  @IsOptional()
+  vipExpiredAt?: string | null;
 }
 
 export class AdminUserResponseDto {
@@ -118,6 +135,12 @@ export class AdminUserResponseDto {
 
   @ApiProperty()
   createdAt: Date;
+
+  @ApiPropertyOptional({ enum: ['free', 'year', 'lifetime'] })
+  vipLevel?: string;
+
+  @ApiPropertyOptional({ description: 'null = 永久有效' })
+  vipExpiredAt?: Date | null;
 
   @ApiProperty()
   _count?: {
