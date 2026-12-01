@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
   ActivityIndicator,
   Alert,
@@ -14,6 +15,7 @@ import {
   useWindowDimensions,
   Image,
   Modal,
+  Linking,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -62,6 +64,16 @@ export function LoginScreen() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  // 协议勾选:登录/注册/扫码登录前必须同意(对齐 MemberLoginScreen / hm LoginScreen)
+  const [agreed, setAgreed] = useState(false);
+
+  // 协议链接(与 MemberLoginScreen / hm 保持同一组 URL)
+  const PRIVACY_POLICY_URL = 'https://www.audiodock.cn/book/docs/privacy-policy/?preview=true';
+  const USER_AGREEMENT_URL = 'https://www.audiodock.cn/book/docs/user-agreement/?preview=true';
+
+  const openUrl = useCallback((url: string) => {
+    Linking.openURL(url).catch(() => Alert.alert('错误', '无法打开链接'));
+  }, []);
 
   // Scan login state
   const [scanSession, setScanSession] = useState<ScanLoginSession | null>(null);
@@ -74,6 +86,8 @@ export function LoginScreen() {
   const [reportReason, setReportReason] = useState('');
   const [reportSubmitting, setReportSubmitting] = useState(false);
   const [reportSuccess, setReportSuccess] = useState(false);
+  // 弹窗内键盘状态:点空白/按返回键时先收键盘,不要连弹窗一起关掉
+  const [reportKeyboardVisible, setReportKeyboardVisible] = useState(false);
 
   const styles = useMemo(() => createStyles(theme), [theme]);
   const sourceType = 'BookDock';
@@ -86,6 +100,16 @@ export function LoginScreen() {
   const reportTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (reportTimerRef.current) clearTimeout(reportTimerRef.current);
+  }, []);
+
+  // 跟踪举报弹窗的键盘状态(对齐 ReaderScreen 笔记弹窗)
+  useEffect(() => {
+    const showSub = Keyboard.addListener('keyboardDidShow', () => setReportKeyboardVisible(true));
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => setReportKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
   }, []);
 
   const openReport = useCallback(() => {
@@ -197,6 +221,22 @@ export function LoginScreen() {
     if (!scanSession || scanStatus?.status !== 'confirmed') return;
 
     const consumeConfirmedScan = async () => {
+      // 扫码登录同样是登录入口,未勾选协议则拒绝确认并重建会话,避免绕过勾选(对齐 hm)
+      if (!agreed) {
+        const msg = '请先阅读并同意《隐私政策》和《用户协议》';
+        setError(msg);
+        await reportScanLoginResult(scanSession.sessionId, {
+          secret: scanSession.secret,
+          success: false,
+          error: msg,
+        }).catch(console.error);
+        reportScanLoginResultViaSocket(scanSession.sessionId, scanSession.secret, false, msg);
+        setScanSession(null);
+        setScanStatus(null);
+        createTargetSession();
+        return;
+      }
+
       try {
         setScanBusy(true);
         const res = await consumeScanLoginSession(scanSession.sessionId, { secret: scanSession.secret });
@@ -234,7 +274,8 @@ export function LoginScreen() {
     };
 
     consumeConfirmedScan();
-  }, [scanSession?.sessionId, scanStatus?.status, navigation]);
+    // agreed 变化后需重新触发:未勾选被拒绝时,用户勾选后能直接确认新会话
+  }, [scanSession?.sessionId, scanStatus?.status, navigation, agreed, createTargetSession]);
 
   // --- Form handlers ---
   const saveConfig = async (internal: string, external: string) => {
@@ -276,6 +317,10 @@ export function LoginScreen() {
   };
 
   const handleSubmit = async () => {
+    if (!agreed) {
+      setError('请先阅读并同意《隐私政策》和《用户协议》');
+      return;
+    }
     if (!externalAddress && !internalAddress) {
       setError('请至少输入一个服务器地址（内网或外网）');
       return;
@@ -502,6 +547,54 @@ export function LoginScreen() {
           {isLogin ? '没有账号？去注册' : '已有账号？去登录'}
         </Text>
       </TouchableOpacity>
+
+      {/* 协议勾选:登录/注册必选,链接打开系统浏览器 */}
+      {/* 用独立 TouchableOpacity 而非嵌套 Text onPress:iOS 上嵌套 Text 的 stopPropagation 不可靠,
+          点协议链接会连带触发父 Text 的勾选切换 */}
+      <View style={styles.agreeRow}>
+        <TouchableOpacity
+          style={styles.agreeIcon}
+          onPress={() => {
+            setAgreed(!agreed);
+            if (!agreed) setError(null);
+          }}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          {/* 自绘方形复选框:不用 Ionicons 的圆形图标,与 hm 端 checkBox 视觉对齐 */}
+          <View
+            style={[
+              styles.checkBox,
+              {
+                borderColor: agreed ? theme.colors.primary : theme.colors.textSecondary,
+                backgroundColor: agreed ? theme.colors.primary : 'transparent',
+              },
+            ]}
+          >
+            {agreed && <Ionicons name="checkmark" size={13} color="#fff" />}
+          </View>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => {
+            setAgreed(!agreed);
+            if (!agreed) setError(null);
+          }}
+        >
+          <Text style={[styles.agreeText, { color: theme.colors.textSecondary }]}>
+            我已阅读并同意
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity onPress={() => openUrl(PRIVACY_POLICY_URL)}>
+          <Text style={[styles.agreeText, styles.agreeLink, { color: theme.colors.primary }]}>
+            《隐私政策》
+          </Text>
+        </TouchableOpacity>
+        <Text style={[styles.agreeText, { color: theme.colors.textSecondary }]}>和</Text>
+        <TouchableOpacity onPress={() => openUrl(USER_AGREEMENT_URL)}>
+          <Text style={[styles.agreeText, styles.agreeLink, { color: theme.colors.primary }]}>
+            《用户协议》
+          </Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 
@@ -548,66 +641,87 @@ export function LoginScreen() {
         visible={showReport}
         transparent
         animationType="fade"
-        onRequestClose={closeReport}
+        onRequestClose={() => {
+          // 键盘弹起时先收键盘,不要连弹窗一起关掉(否则无法点提交)
+          if (reportKeyboardVisible) {
+            Keyboard.dismiss();
+          } else {
+            closeReport();
+          }
+        }}
       >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: theme.colors.surface }]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>举报数据源</Text>
-              <TouchableOpacity onPress={closeReport} disabled={reportSubmitting} style={styles.modalClose}>
-                <Ionicons name="close" size={22} color={theme.colors.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            {reportSuccess ? (
-              <View style={styles.successBox}>
-                <Ionicons name="checkmark-circle" size={56} color="#22c55e" />
-                <Text style={styles.successText}>提交成功</Text>
-                <Text style={styles.successDesc}>感谢您的反馈，我们会尽快处理</Text>
-              </View>
-            ) : (
-              <View style={styles.modalBody}>
-                <View>
-                  <Text style={styles.modalLabel}>
-                    标题 <Text style={styles.requiredMark}>*</Text>
-                  </Text>
-                  <TextInput
-                    style={styles.modalInput}
-                    placeholder="请输入举报标题"
-                    placeholderTextColor={theme.colors.textSecondary}
-                    value={reportTitle}
-                    onChangeText={(t) => setReportTitle(t)}
-                  />
-                </View>
-                <View>
-                  <Text style={styles.modalLabel}>
-                    原因 <Text style={styles.requiredMark}>*</Text>
-                  </Text>
-                  <TextInput
-                    style={[styles.modalInput, styles.modalTextArea]}
-                    placeholder="请详细描述举报原因"
-                    placeholderTextColor={theme.colors.textSecondary}
-                    value={reportReason}
-                    onChangeText={(t) => setReportReason(t)}
-                    multiline
-                  />
-                </View>
-
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <ScrollView
+            style={styles.reportModalScroll}
+            contentContainerStyle={styles.reportModalScrollContent}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+          >
+            <View style={[styles.modalCard, { backgroundColor: theme.colors.surface }]}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>举报数据源</Text>
                 <TouchableOpacity
-                  style={styles.modalSubmit}
-                  onPress={handleReportSubmit}
+                  onPress={() => { Keyboard.dismiss(); closeReport(); }}
                   disabled={reportSubmitting}
+                  style={styles.modalClose}
                 >
-                  {reportSubmitting ? (
-                    <ActivityIndicator color="#fff" />
-                  ) : (
-                    <Text style={styles.modalSubmitText}>提交举报</Text>
-                  )}
+                  <Ionicons name="close" size={22} color={theme.colors.textSecondary} />
                 </TouchableOpacity>
               </View>
-            )}
-          </View>
-        </View>
+
+              {reportSuccess ? (
+                <View style={styles.successBox}>
+                  <Ionicons name="checkmark-circle" size={56} color="#22c55e" />
+                  <Text style={styles.successText}>提交成功</Text>
+                  <Text style={styles.successDesc}>感谢您的反馈，我们会尽快处理</Text>
+                </View>
+              ) : (
+                <View style={styles.modalBody}>
+                  <View>
+                    <Text style={styles.modalLabel}>
+                      标题 <Text style={styles.requiredMark}>*</Text>
+                    </Text>
+                    <TextInput
+                      style={styles.modalInput}
+                      placeholder="请输入举报标题"
+                      placeholderTextColor={theme.colors.textSecondary}
+                      value={reportTitle}
+                      onChangeText={(t) => setReportTitle(t)}
+                    />
+                  </View>
+                  <View>
+                    <Text style={styles.modalLabel}>
+                      原因 <Text style={styles.requiredMark}>*</Text>
+                    </Text>
+                    <TextInput
+                      style={[styles.modalInput, styles.modalTextArea]}
+                      placeholder="请详细描述举报原因"
+                      placeholderTextColor={theme.colors.textSecondary}
+                      value={reportReason}
+                      onChangeText={(t) => setReportReason(t)}
+                      multiline
+                    />
+                  </View>
+
+                  <TouchableOpacity
+                    style={styles.modalSubmit}
+                    onPress={() => { Keyboard.dismiss(); handleReportSubmit(); }}
+                    disabled={reportSubmitting}
+                  >
+                    {reportSubmitting ? (
+                      <ActivityIndicator color="#fff" />
+                    ) : (
+                      <Text style={styles.modalSubmitText}>提交举报</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
     </KeyboardAvoidingView>
   );
@@ -764,6 +878,34 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: '600',
       marginTop: spacing.sm,
     },
+    agreeRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      // 图标与文字垂直居中对齐,整行水平居中
+      alignItems: 'center',
+      justifyContent: 'center',
+      rowGap: 2,
+      columnGap: 0,
+      marginTop: spacing.xs,
+    },
+    agreeIcon: {
+      marginRight: 4,
+    },
+    checkBox: {
+      width: 18,
+      height: 18,
+      borderRadius: 3,
+      borderWidth: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    agreeText: {
+      fontSize: fontSizes.xs,
+      lineHeight: 20,
+    },
+    agreeLink: {
+      fontWeight: '500',
+    },
     errorText: {
       fontSize: fontSizes.sm,
       textAlign: 'center',
@@ -772,13 +914,20 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     modalOverlay: {
       flex: 1,
       backgroundColor: 'rgba(0,0,0,0.5)',
+    },
+    // 举报弹窗:由 ScrollView 负责垂直居中与溢出滚动,键盘弹起后提交按钮仍可达
+    reportModalScroll: {
+      flex: 1,
+    },
+    reportModalScrollContent: {
+      flexGrow: 1,
       justifyContent: 'center',
-      alignItems: 'center',
       padding: spacing.lg,
     },
     modalCard: {
       width: '100%',
       maxWidth: 420,
+      alignSelf: 'center',
       borderRadius: borderRadius.lg,
       overflow: 'hidden',
     },

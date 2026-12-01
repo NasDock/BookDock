@@ -20,7 +20,10 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Keyboard,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -73,6 +76,7 @@ export function ProfileScreen() {
   const [menuVisible, setMenuVisible] = useState(false);
   const [syncing, setSyncing] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [createKeyboardVisible, setCreateKeyboardVisible] = useState(false);
   const [newCollectionName, setNewCollectionName] = useState("");
   const [readingSummary, setReadingSummary] = useState<{
     todaySecs: number;
@@ -81,6 +85,16 @@ export function ProfileScreen() {
     yearSecs: number;
     totalSecs: number;
   } | null>(null);
+
+  // 新建书单弹窗:跟踪键盘状态,键盘弹出时点空白只收键盘、不关弹窗
+  useEffect(() => {
+    const showSub = Keyboard.addListener('keyboardDidShow', () => setCreateKeyboardVisible(true));
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => setCreateKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   // Fetch reading time summary
   useEffect(() => {
@@ -528,29 +542,22 @@ export function ProfileScreen() {
           </View>
           <View style={styles.usernameRow}>
             <Text style={styles.username}>{user?.username || "用户"}</Text>
-            {/* hm 对齐:隐藏会员购买入口,非会员不展示钻石标识 */}
-            {isVip && (
-              // soft-disable:原非会员点击跳 MemberLogin / MemberBenefits 的逻辑保留在下方
-              // <TouchableOpacity
-              //   onPress={async () => {
-              //     const plusToken = await AsyncStorage.getItem("bookdock_plus_token");
-              //     if (!plusToken) {
-              //       navigation.navigate("MemberLogin");
-              //       return;
-              //     }
-              //     navigation.navigate(isVip ? "MemberDetail" : "MemberBenefits");
-              //   }}
-              // >
-              //   <Ionicons
-              //     name={isVip ? "diamond" : "diamond-outline"}
-              //     size={20}
-              //     color={isVip ? "#FFD700" : theme.colors.textSecondary}
-              //   />
-              // </TouchableOpacity>
-              <TouchableOpacity onPress={() => navigation.navigate("MemberDetail")}>
-                <Ionicons name="diamond" size={20} color="#FFD700" />
-              </TouchableOpacity>
-            )}
+            {/* 钻石入口常驻:未登录会员点击进 MemberLogin;已登录不进入任何页面 */}
+            <TouchableOpacity
+              onPress={async () => {
+                const plusToken = await AsyncStorage.getItem("bookdock_plus_token");
+                if (!plusToken) {
+                  navigation.navigate("MemberLogin");
+                }
+                // 已登录:保持当前页,不做任何跳转
+              }}
+            >
+              <Ionicons
+                name={isVip ? "diamond" : "diamond-outline"}
+                size={20}
+                color={isVip ? "#FFD700" : theme.colors.textSecondary}
+              />
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -655,27 +662,86 @@ export function ProfileScreen() {
         {renderContent()}
       </ScrollView>
 
-      {/* Add Menu Modal */}
+      {/* 菜单 + 新建书单共用同一个 Modal:切换内部内容,避免 iOS 上两个原生 Modal
+          同帧 dismiss/present 互相吞掉(单独开第二个 Modal 会没反应) */}
       <Modal
-        visible={menuVisible}
+        visible={menuVisible || showCreateModal}
         transparent
         animationType="fade"
-        onRequestClose={() => setMenuVisible(false)}
+        onRequestClose={() => {
+          // 键盘弹出时先收键盘,不要连弹窗一起关掉(否则无法点创建按钮)
+          if (createKeyboardVisible) Keyboard.dismiss();
+          else if (showCreateModal) setShowCreateModal(false);
+          else setMenuVisible(false);
+        }}
       >
-        <Pressable
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.3)" }}
-          onPress={() => setMenuVisible(false)}
-        >
-          <View
-            style={[styles.menu, { backgroundColor: theme.colors.surface }]}
+        {showCreateModal ? (
+          <KeyboardAvoidingView
+            style={{ flex: 1 }}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           >
-            <TouchableOpacity
-              style={styles.menuItem}
-              onPress={() => {
-                setMenuVisible(false);
-                setShowCreateModal(true);
-              }}
+            <ScrollView
+              contentContainerStyle={styles.createModalScrollContent}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
             >
+              <View
+                style={[
+                  styles.modalContent,
+                  { backgroundColor: theme.colors.surface },
+                ]}
+              >
+                <Text style={[styles.modalTitle, { color: theme.colors.text }]}>
+                  新建书单
+                </Text>
+                <TextInput
+                  style={[
+                    styles.input,
+                    { color: theme.colors.text, borderColor: theme.colors.border },
+                  ]}
+                  placeholder="书单名称"
+                  placeholderTextColor={theme.colors.textSecondary}
+                  value={newCollectionName}
+                  onChangeText={setNewCollectionName}
+                />
+                <View style={{ flexDirection: "row", gap: spacing.sm }}>
+                  <TouchableOpacity
+                    style={[
+                      styles.modalButton,
+                      { backgroundColor: theme.colors.border },
+                    ]}
+                    onPress={() => { Keyboard.dismiss(); setShowCreateModal(false); }}
+                  >
+                    <Text style={{ color: theme.colors.text }}>取消</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.modalButton,
+                      { backgroundColor: theme.colors.primary },
+                    ]}
+                    onPress={() => { Keyboard.dismiss(); handleCreateCollection(); }}
+                  >
+                    <Text style={{ color: "#fff" }}>创建</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </ScrollView>
+          </KeyboardAvoidingView>
+        ) : (
+          <Pressable
+            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.3)" }}
+            onPress={() => setMenuVisible(false)}
+          >
+            <View
+              style={[styles.menu, { backgroundColor: theme.colors.surface }]}
+            >
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => {
+                  setMenuVisible(false);
+                  setShowCreateModal(true);
+                }}
+              >
               <Ionicons
                 name="folder-open-outline"
                 size={18}
@@ -756,7 +822,8 @@ export function ProfileScreen() {
               </>
             )}
           </View>
-        </Pressable>
+          </Pressable>
+        )}
       </Modal>
 
       <UpdateModal
@@ -776,63 +843,6 @@ export function ProfileScreen() {
         }}
       />
 
-      {/* Create Collection Modal */}
-      <Modal
-        visible={showCreateModal}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setShowCreateModal(false)}
-      >
-        <View
-          style={{
-            flex: 1,
-            justifyContent: "center",
-            alignItems: "center",
-            backgroundColor: "rgba(0,0,0,0.5)",
-          }}
-        >
-          <View
-            style={[
-              styles.modalContent,
-              { backgroundColor: theme.colors.surface },
-            ]}
-          >
-            <Text style={[styles.modalTitle, { color: theme.colors.text }]}>
-              新建书单
-            </Text>
-            <TextInput
-              style={[
-                styles.input,
-                { color: theme.colors.text, borderColor: theme.colors.border },
-              ]}
-              placeholder="书单名称"
-              placeholderTextColor={theme.colors.textSecondary}
-              value={newCollectionName}
-              onChangeText={setNewCollectionName}
-            />
-            <View style={{ flexDirection: "row", gap: spacing.sm }}>
-              <TouchableOpacity
-                style={[
-                  styles.modalButton,
-                  { backgroundColor: theme.colors.border },
-                ]}
-                onPress={() => setShowCreateModal(false)}
-              >
-                <Text style={{ color: theme.colors.text }}>取消</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[
-                  styles.modalButton,
-                  { backgroundColor: theme.colors.primary },
-                ]}
-                onPress={handleCreateCollection}
-              >
-                <Text style={{ color: "#fff" }}>创建</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 }
@@ -994,6 +1004,14 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       padding: spacing.lg,
       borderRadius: borderRadius.lg,
       gap: spacing.md,
+    },
+    // 新建书单弹窗的滚动容器:内容不足时撑满以铺满遮罩,键盘弹起后可滚动
+    createModalScrollContent: {
+      flexGrow: 1,
+      justifyContent: "center",
+      alignItems: "center",
+      backgroundColor: "rgba(0,0,0,0.5)",
+      padding: spacing.md,
     },
     modalTitle: {
       fontSize: fontSizes.lg,

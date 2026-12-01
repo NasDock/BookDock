@@ -14,6 +14,9 @@ import {
   ScrollView,
   Dimensions,
   TextInput,
+  KeyboardAvoidingView,
+  Keyboard,
+  Platform,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { WebView } from 'react-native-webview';
@@ -1195,6 +1198,7 @@ export function ReaderScreen() {
   const [showNoteModal, setShowNoteModal] = useState(false);
   const [noteText, setNoteText] = useState('');
   const [isSavingNote, setIsSavingNote] = useState(false);
+  const [noteKeyboardVisible, setNoteKeyboardVisible] = useState(false);
   const localChaptersRef = useRef<Array<{ title: string; content: string }>>([]);
   const webViewRef = useRef<WebView>(null);
   const latestPositionRef = useRef<ReaderPosition>({ percentage: book.readingProgress ?? 0, scrollOffset: 0 });
@@ -2234,6 +2238,20 @@ export function ReaderScreen() {
     setShowNoteModal(true);
   }, [selectedText]);
 
+  // 跟踪键盘状态:点空白时优先收键盘,而不是直接关掉笔记弹窗
+  useEffect(() => {
+    if (!showNoteModal) {
+      setNoteKeyboardVisible(false);
+      return;
+    }
+    const showSub = Keyboard.addListener('keyboardDidShow', () => setNoteKeyboardVisible(true));
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => setNoteKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [showNoteModal]);
+
   const handleSaveNote = useCallback(async () => {
     if (!selectedText.trim() || !noteText.trim()) return;
     setIsSavingNote(true);
@@ -2941,51 +2959,72 @@ export function ReaderScreen() {
         animationType="slide"
         onRequestClose={() => { setShowNoteModal(false); setNoteText(''); }}
       >
-        <View style={styles.modalOverlay}>
-          <Pressable style={styles.modalBackdrop} onPress={() => { setShowNoteModal(false); setNoteText(''); }} />
-          <View style={[styles.noteModalContent, { backgroundColor: theme.colors.surface }]}>
-            <Text style={[styles.modalTitle, { color: theme.colors.text }]}>添加笔记</Text>
-            <View style={styles.noteSelectedTextBox}>
-              <Text style={[styles.noteSelectedTextLabel, { color: theme.colors.textSecondary }]}>选中文本：</Text>
-              <Text style={[styles.noteSelectedText, { color: theme.colors.text }]} numberOfLines={4}>
-                {selectedText}
-              </Text>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <Pressable
+            style={styles.modalBackdrop}
+            onPress={() => {
+              // 键盘弹起时先收键盘,不要连弹窗一起关掉(否则用户无法点保存)
+              if (noteKeyboardVisible) {
+                Keyboard.dismiss();
+              } else {
+                setShowNoteModal(false);
+                setNoteText('');
+              }
+            }}
+          />
+          <ScrollView
+            style={styles.noteModalScroll}
+            contentContainerStyle={styles.noteModalScrollContent}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+          >
+            <View style={[styles.noteModalContent, { backgroundColor: theme.colors.surface }]}>
+              <Text style={[styles.modalTitle, { color: theme.colors.text }]}>添加笔记</Text>
+              <View style={styles.noteSelectedTextBox}>
+                <Text style={[styles.noteSelectedTextLabel, { color: theme.colors.textSecondary }]}>选中文本：</Text>
+                <Text style={[styles.noteSelectedText, { color: theme.colors.text }]} numberOfLines={4}>
+                  {selectedText}
+                </Text>
+              </View>
+              <TextInput
+                style={[styles.noteInput, {
+                  borderColor: theme.colors.border,
+                  color: theme.colors.text,
+                  backgroundColor: theme.colors.background,
+                }]}
+                multiline={true}
+                numberOfLines={4}
+                placeholder="输入笔记内容..."
+                placeholderTextColor={theme.colors.textSecondary}
+                value={noteText}
+                onChangeText={setNoteText}
+                autoFocus={true}
+              />
+              <View style={styles.noteModalButtons}>
+                <TouchableOpacity
+                  style={[styles.noteModalButton, { borderColor: theme.colors.border }]}
+                  onPress={() => { Keyboard.dismiss(); setShowNoteModal(false); setNoteText(''); }}
+                >
+                  <Text style={{ color: theme.colors.textSecondary }}>取消</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.noteModalButton, { backgroundColor: theme.colors.primary }]}
+                  onPress={handleSaveNote}
+                  disabled={isSavingNote || !noteText.trim()}
+                >
+                  {isSavingNote ? (
+                    <ActivityIndicator size="small" color="#fff" />
+                  ) : (
+                    <Text style={{ color: '#fff', fontWeight: '600' }}>保存</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
             </View>
-            <TextInput
-              style={[styles.noteInput, {
-                borderColor: theme.colors.border,
-                color: theme.colors.text,
-                backgroundColor: theme.colors.background,
-              }]}
-              multiline={true}
-              numberOfLines={4}
-              placeholder="输入笔记内容..."
-              placeholderTextColor={theme.colors.textSecondary}
-              value={noteText}
-              onChangeText={setNoteText}
-              autoFocus={true}
-            />
-            <View style={styles.noteModalButtons}>
-              <TouchableOpacity
-                style={[styles.noteModalButton, { borderColor: theme.colors.border }]}
-                onPress={() => { setShowNoteModal(false); setNoteText(''); }}
-              >
-                <Text style={{ color: theme.colors.textSecondary }}>取消</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.noteModalButton, { backgroundColor: theme.colors.primary }]}
-                onPress={handleSaveNote}
-                disabled={isSavingNote || !noteText.trim()}
-              >
-                {isSavingNote ? (
-                  <ActivityIndicator size="small" color="#fff" />
-                ) : (
-                  <Text style={{ color: '#fff', fontWeight: '600' }}>保存</Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -3333,13 +3372,19 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontSize: fontSizes.md,
       fontWeight: '500',
     },
+    noteModalScroll: {
+      flex: 1,
+    },
+    noteModalScrollContent: {
+      flexGrow: 1,
+      justifyContent: 'flex-end',
+      padding: spacing.md,
+    },
     noteModalContent: {
       backgroundColor: '#fff',
       borderRadius: borderRadius.lg,
       padding: spacing.lg,
-      margin: spacing.md,
-      maxHeight: '70%',
-      width: '90%',
+      width: '100%',
       alignSelf: 'center',
       shadowColor: '#000',
       shadowOffset: { width: 0, height: 4 },
