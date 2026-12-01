@@ -200,8 +200,9 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       alignItems: 'center',
       justifyContent: 'space-between',
       paddingHorizontal: spacing.md,
-      paddingTop: spacing.lg,
-      paddingBottom: spacing.md,
+      // 对齐 BookDetail / AuthorDetail:标题下移,避免贴顶
+      paddingTop: spacing.xl,
+      paddingBottom: spacing.sm,
     },
     backButton: {
       width: 40,

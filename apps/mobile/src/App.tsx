@@ -19,6 +19,9 @@ SplashScreen.preventAutoHideAsync();
 
 const DEFAULT_API_BASE_URL = 'http://localhost:8088/api';
 
+// 启动页硬超时兜底：无论初始化链卡在哪，到点必须进首页
+const SPLASH_GUARD_MS = 3000;
+
 export default function App() {
   const actualTheme = useThemeStore((state) => state.actualTheme);
   const themeMode = useThemeStore((state) => state.theme);
@@ -30,34 +33,77 @@ export default function App() {
   const systemColorScheme = useColorScheme();
 
   useEffect(() => {
+    let cancelled = false;
+    let revealed = false;
+    let splashGuard: ReturnType<typeof setTimeout> | undefined;
+
+    const revealApp = async () => {
+      if (revealed || cancelled) return;
+      revealed = true;
+      if (splashGuard) clearTimeout(splashGuard);
+      setLoading(false);
+      setAppReady(true);
+      await SplashScreen.hideAsync();
+    };
+
     const initApp = async () => {
+      let savedAddress = DEFAULT_API_BASE_URL;
       try {
         setLoading(true);
 
         // Preload icon fonts to prevent glyph map null errors
         await Font.loadAsync(Ionicons.font);
 
-        // Auto-select best server address
-        const bestAddress = await autoSelectServer();
-        const activeAddress = bestAddress ? toApiBaseUrl(bestAddress) : await getSavedApiBaseUrl(DEFAULT_API_BASE_URL);
-        setApiBaseUrl(activeAddress);
-
-        // Initialize API client globally
+        // 启动只用缓存地址做本地初始化；网络探测/token 验证/权限弹窗全部移到后台
+        savedAddress = await getSavedApiBaseUrl(DEFAULT_API_BASE_URL);
+        setApiBaseUrl(savedAddress);
         initApiClient({
-          baseURL: activeAddress,
+          baseURL: savedAddress,
           getAuthToken: () => useAuthStore.getState().token || null,
           onAuthError: () => {
             useAuthStore.getState().logout();
           },
         });
 
-        console.log('[App] API base URL:', activeAddress);
+        console.log('[App] API base URL (cached):', savedAddress);
+      } catch (error) {
+        console.error('Failed to initialize app:', error);
+      } finally {
+        await revealApp();
+      }
 
-        // Restore auth from storage
-        await restoreAuth();
+      // ===== 以下都是后台任务，不再阻塞启动页 =====
+      void (async () => {
+        try {
+          // 原阻塞点 1：服务器探测（串行 8s × N）
+          const bestAddress = await autoSelectServer();
+          if (bestAddress) {
+            const bestUrl = toApiBaseUrl(bestAddress);
+            if (bestUrl !== savedAddress) {
+              setApiBaseUrl(bestUrl);
+              initApiClient({
+                baseURL: bestUrl,
+                getAuthToken: () => useAuthStore.getState().token || null,
+                onAuthError: () => {
+                  useAuthStore.getState().logout();
+                },
+              });
+              console.log('[App] API base URL (auto):', bestUrl);
+            }
+          }
 
-        // Request notification permissions
-        await notificationService.requestPermissions();
+          // 原阻塞点 2：restoreAuth 里的 getCurrentUser 是网络请求
+          await restoreAuth();
+        } catch (error) {
+          console.warn('[App] Background init failed:', error);
+        }
+      })();
+
+      // 原阻塞点 3：通知权限弹窗用户不点就永远 pending
+      // 延迟到首页渲染后请求，且 fire-and-forget
+      setTimeout(() => {
+        if (cancelled) return;
+        void notificationService.requestPermissions();
 
         notificationService.addNotificationReceivedListener((notification) => {
           console.log('Notification received:', notification);
@@ -70,16 +116,20 @@ export default function App() {
             // Would navigate to book reader
           }
         });
-      } catch (error) {
-        console.error('Failed to initialize app:', error);
-      } finally {
-        setLoading(false);
-        setAppReady(true);
-        await SplashScreen.hideAsync();
-      }
+      }, 1500);
     };
 
-    initApp();
+    // 硬超时：即使 Font/AsyncStorage 意外挂住，也强制显示首页
+    splashGuard = setTimeout(() => {
+      void revealApp();
+    }, SPLASH_GUARD_MS);
+
+    void initApp();
+
+    return () => {
+      cancelled = true;
+      if (splashGuard) clearTimeout(splashGuard);
+    };
   }, []);
 
   // 监听系统主题变化，当设置为 'system' 时自动跟随

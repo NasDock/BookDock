@@ -68,7 +68,8 @@ export async function checkServerConnectivity(address: string): Promise<boolean>
 
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    // 启动探测不能拖太久：真机上不可达地址 8s 超时太久了，压到 3s
+    const timeoutId = setTimeout(() => controller.abort(), 3000);
 
     const response = await fetch(`${toServerBaseUrl(address)}/hello`, {
       method: 'GET',
@@ -123,12 +124,15 @@ export async function selectBestServer(
     if (externalAddress) candidates.push(externalAddress);
   }
 
-  for (const candidate of candidates) {
-    const alive = await checkServerConnectivity(candidate);
-    if (alive) {
-      console.log('[Network] Selected:', candidate);
-      return candidate;
-    }
+  // 并行探测：总耗时 = 单次超时（3s），不再按候选数串行累加
+  // find 保持原有优先级顺序（WiFi 下 internal 优先）
+  const results = await Promise.all(
+    candidates.map((candidate) => checkServerConnectivity(candidate))
+  );
+  const selected = candidates.find((_, index) => results[index]);
+  if (selected) {
+    console.log('[Network] Selected:', selected);
+    return selected;
   }
 
   console.warn('[Network] No server reachable');

@@ -313,7 +313,9 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
   return StyleSheet.create({
     container: {
       position: 'absolute',
-      bottom: 48,
+      // 贴着 tab bar 容器顶部显示,而非硬编码像素:
+      // 父容器就是实际 tab bar(含 iOS 安全区),bottom:100% 即整个容器高度
+      bottom: '100%',
       left: 0,
       right: 0,
       borderTopLeftRadius: borderRadius.lg,

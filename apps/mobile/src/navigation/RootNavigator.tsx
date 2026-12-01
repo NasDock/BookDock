@@ -121,10 +121,7 @@ export function RootNavigator() {
             <Stack.Screen
               name="AdminUsers"
               component={AdminUsersScreen}
-              options={{
-                title: "用户管理",
-                headerBackTitle: "返回",
-              }}
+              options={{ headerShown: false }}
             />
             <Stack.Screen
               name="BookDetails"

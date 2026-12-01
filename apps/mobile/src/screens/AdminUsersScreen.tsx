@@ -57,8 +57,12 @@ export function AdminUsersScreen() {
         search: searchQuery !== undefined ? searchQuery : search,
       });
       if (response.success && response.data) {
-        setUsers(response.data.users);
-        setTotal(response.data.total);
+        // 对齐 desktop:用户数组在 data.data,不是 data.users
+        setUsers(response.data.data || []);
+        setTotal(response.data.total || 0);
+      } else {
+        setUsers([]);
+        setTotal(0);
       }
     } catch (err) {
       console.error('Failed to fetch users:', err);
@@ -152,7 +156,7 @@ export function AdminUsersScreen() {
               >
                 <View style={styles.userRow}>
                   <View style={styles.avatar}>
-                    <Text style={styles.avatarText}>{user.username[0].toUpperCase()}</Text>
+                    <Text style={styles.avatarText}>{(user.username || '?')[0].toUpperCase()}</Text>
                   </View>
                   <View style={styles.userInfo}>
                     <View style={styles.userNameRow}>
