@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
+import { JwtModule } from '@nestjs/jwt';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { join } from 'path';
 import { AppConfig } from './config/app.config';
@@ -34,6 +35,8 @@ import { ApiTokenGuard } from './common/guards/api-token.guard';
       envFilePath: ['.env.local', '.env'],
       load: [AppConfig],
     }),
+    // 全局 ApiTokenGuard 需要用 JwtService 校验常规登录 token
+    JwtModule.register({}),
     ServeStaticModule.forRoot({
       rootPath: join(__dirname, '..', 'web'),
       exclude: ['/api/(.*)', '/health', '/covers/(.*)'],
