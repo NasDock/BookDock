@@ -57,6 +57,10 @@ export class JwtAuthGuard implements CanActivate {
   }
 }
 
+/**
+ * @deprecated 全局 ApiTokenGuard 已默认要求鉴权，不应再使用"可选登录"语义。
+ * 保留仅为兼容历史引用；新接口一律使用 JwtAuthGuard。
+ */
 @Injectable()
 export class OptionalJwtAuthGuard implements CanActivate {
   constructor(

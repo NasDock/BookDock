@@ -21,7 +21,7 @@ import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '
 import { Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
-import { JwtAuthGuard, OptionalJwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { BooksService } from './books.service';
 import {
@@ -67,7 +67,7 @@ export class BooksController {
   }
 
   @Get()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: 'List all books with pagination and filters' })
   @ApiResponse({ status: 200, type: PaginatedBooksDto })
   async findAll(
@@ -78,7 +78,7 @@ export class BooksController {
   }
 
   @Get('search')
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: 'Full-text search across books' })
   @ApiResponse({ status: 200, type: [BookResponseDto] })
   async search(
@@ -97,7 +97,7 @@ export class BooksController {
   }
 
   @Get(':id')
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: 'Get a single book by ID' })
   @ApiResponse({ status: 200, type: BookResponseDto })
   async findOne(

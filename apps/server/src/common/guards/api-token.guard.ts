@@ -5,6 +5,8 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
 import { Request } from 'express';
 import { ApiKeyService, API_TOKEN_PREFIX } from '../../modules/api-key/api-key.service';
 
@@ -17,20 +19,56 @@ import { ApiKeyService, API_TOKEN_PREFIX } from '../../modules/api-key/api-key.s
  * 天然只能读到该用户自己的数据，因此按需求"别的信息都要可以访问"放行。
  */
 const TOKEN_RESTRICTED_PREFIXES = [
-  '/api/auth',       // 登录、注册、刷新、/me
-  '/api/admin',      // 后台用户管理
-  '/api/api-keys',   // token 自身管理
+  '/api/auth',     // 登录、注册、刷新、/me
+  '/api/admin',    // 后台用户管理
+  '/api/api-keys', // token 自身管理
 ];
 const TOKEN_RESTRICTED_EXACT = [
   '/api/vip/profile', // VIP 身份资料
 ];
 
+/**
+ * 无需 token 即可访问的白名单。
+ * 只包含健康检查（check）以及"获取 token 本身所必须"的登录/注册/支付回调入口。
+ * 其他所有 /api/* 接口默认必须携带 token。
+ */
+const PUBLIC_PATHS = new Set([
+  '/api/health',
+  '/api/docs',
+  '/api/auth/register',
+  '/api/auth/login',
+  '/api/auth/refresh',
+  '/api/auth/send-sms',
+  '/api/auth/login/phone',
+  '/api/auth/register/phone',
+  '/api/vip/send-code',
+  '/api/vip/login',
+  '/api/vip/callback',
+]);
+
+/**
+ * 控制器内部用自己的 tokenStore 校验 token 的接口。
+ * 全局 guard 只保证"带 token"，具体有效性由 handler 判断。
+ */
+const CUSTOM_AUTH_PATHS = new Set([
+  '/api/vip/profile',
+  '/api/vip/create-order',
+]);
+
+function normalizePath(request: Request): string {
+  const pathname = (request.originalUrl || request.url || '').split('?')[0];
+  return pathname.replace(/\/+$/, '') || '/';
+}
+
 function isRestrictedPath(pathname: string): boolean {
-  const p = pathname.replace(/\/+$/, '') || '/';
-  if (TOKEN_RESTRICTED_EXACT.includes(p)) return true;
+  if (TOKEN_RESTRICTED_EXACT.includes(pathname)) return true;
   return TOKEN_RESTRICTED_PREFIXES.some(
-    (prefix) => p === prefix || p.startsWith(`${prefix}/`),
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );
+}
+
+function isPublicPath(pathname: string): boolean {
+  return PUBLIC_PATHS.has(pathname) || pathname.startsWith('/api/docs/');
 }
 
 function extractToken(request: Request): string | undefined {
@@ -47,40 +85,70 @@ function extractToken(request: Request): string | undefined {
 }
 
 /**
- * 全局 guard：只处理 bd_ 前缀的 API Token，其余请求（JWT / 匿名）直接放行，
- * 因此现有的 public 接口无 token 时行为完全不变。
+ * 全局 guard：默认所有接口都需要鉴权。
+ * - bd_ 前缀：远程访问 API Token，走 ApiKeyService 校验；账号类接口禁止访问。
+ * - 其他 token：常规登录 JWT，走 JwtService 校验。
+ * - 无 token：除 PUBLIC_PATHS 白名单外，一律 401。
  */
 @Injectable()
 export class ApiTokenGuard implements CanActivate {
   constructor(
     private readonly apiKeyService: ApiKeyService,
+    private readonly jwtService: JwtService,
+    private readonly configService: ConfigService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest<Request>();
-    const token = extractToken(request);
-
-    if (!token || !token.startsWith(API_TOKEN_PREFIX)) {
+    if (context.getType() !== 'http') {
       return true;
     }
 
-    const pathname = (request.originalUrl || request.url || '').split('?')[0];
-    if (isRestrictedPath(pathname)) {
-      throw new ForbiddenException(
-        'API tokens are not allowed to access user account information',
-      );
+    const request = context.switchToHttp().getRequest<Request>();
+    const pathname = normalizePath(request);
+
+    if (isPublicPath(pathname)) {
+      return true;
     }
 
-    const identity = await this.apiKeyService.validateToken(token);
+    const token = extractToken(request);
+    if (!token) {
+      throw new UnauthorizedException('Missing authentication token');
+    }
 
-    // 与 JWT payload 保持同形，@CurrentUser('sub') / 'role' 等无需改动
-    (request as Request & { user: unknown }).user = {
-      sub: identity.userId,
-      email: identity.email,
-      role: identity.role,
-      tokenType: 'api-key',
-      apiKeyId: identity.id,
-    };
+    if (token.startsWith(API_TOKEN_PREFIX)) {
+      if (isRestrictedPath(pathname)) {
+        throw new ForbiddenException(
+          'API tokens are not allowed to access user account information',
+        );
+      }
+
+      const identity = await this.apiKeyService.validateToken(token);
+
+      // 与 JWT payload 保持同形，@CurrentUser('sub') / 'role' 等无需改动
+      (request as Request & { user: unknown }).user = {
+        sub: identity.userId,
+        email: identity.email,
+        role: identity.role,
+        tokenType: 'api-key',
+        apiKeyId: identity.id,
+      };
+
+      return true;
+    }
+
+    // VIP 的 profile / create-order 使用独立的 tokenStore 令牌，由控制器自行校验。
+    if (CUSTOM_AUTH_PATHS.has(pathname)) {
+      return true;
+    }
+
+    try {
+      const payload = await this.jwtService.verifyAsync(token, {
+        secret: this.configService.get<string>('app.jwtSecret'),
+      });
+      (request as Request & { user: unknown }).user = payload;
+    } catch {
+      throw new UnauthorizedException('Invalid or expired token');
+    }
 
     return true;
   }
