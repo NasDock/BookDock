@@ -4,6 +4,7 @@ import axios from 'axios';
 import { promises as fs } from 'fs';
 import * as path from 'path';
 import * as sharp from 'sharp';
+import { safeFileName } from '../../../common/utils/path-guard';
 
 export interface CoverDownloadResult {
   localPath: string;  // 本地绝对路径
@@ -54,7 +55,7 @@ export class CoverDownloaderService {
    */
   getCoverPath(identifier: string): string {
     const coversDir = this.getCoversDir();
-    const filename = `${identifier}.jpg`;
+    const filename = `${safeFileName(identifier)}.jpg`;
     return path.join(coversDir, filename);
   }
 
@@ -62,7 +63,7 @@ export class CoverDownloaderService {
    * 根据标识符获取可访问的 URL 路径
    */
   getCoverUrlPath(identifier: string): string {
-    const filename = `${identifier}.jpg`;
+    const filename = `${safeFileName(identifier)}.jpg`;
     return `/covers/${filename}`;
   }
 
@@ -86,7 +87,7 @@ export class CoverDownloaderService {
       const coversDir = await this.ensureCoversDir();
 
       // 2. 生成文件名和路径（固定文件名，复用同一本书的封面）
-      const filename = `${identifier}.jpg`;
+      const filename = `${safeFileName(identifier)}.jpg`;
       const localPath = path.join(coversDir, filename);
       const localUrl = `/covers/${filename}`;
 

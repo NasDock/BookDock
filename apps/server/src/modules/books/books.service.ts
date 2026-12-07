@@ -15,6 +15,11 @@ import { copyFile, readdir, readFile, rename, stat, unlink } from 'fs/promises';
 import * as iconv from 'iconv-lite';
 import { join } from 'path';
 import { BookFormat } from '../../common/types/prisma-compat';
+import {
+    normalizeRelativePath,
+    resolveWithinRoot,
+    safeFileName,
+} from '../../common/utils/path-guard';
 import { PRISMA_CLIENT } from '../../config/database.module';
 import {
     BookQueryDto,
@@ -94,19 +99,25 @@ export class BooksService implements OnModuleInit {
    *      surface a clear "file not found" error from a stable path.
    */
   private resolveEbookPath(filePath: string): string {
-    const cached = this.filePathRootCache.get(filePath);
+    // The path comes from the API (POST/PUT /books) or from the scanner.
+    // It must always be relative to one of the authorized roots —
+    // `../../etc/passwd` and friends are rejected here instead of
+    // being handed to the filesystem layer.
+    const relative = normalizeRelativePath(filePath);
+
+    const cached = this.filePathRootCache.get(relative);
     if (cached) {
-      const candidate = join(cached, filePath);
+      const candidate = resolveWithinRoot(cached, relative);
       if (existsSync(candidate)) return candidate;
     }
     for (const root of this.nasEbookPaths) {
-      const candidate = join(root, filePath);
+      const candidate = resolveWithinRoot(root, relative);
       if (existsSync(candidate)) {
-        this.filePathRootCache.set(filePath, root);
+        this.filePathRootCache.set(relative, root);
         return candidate;
       }
     }
-    return join(this.primaryEbookPath, filePath);
+    return resolveWithinRoot(this.primaryEbookPath, relative);
   }
 
   onModuleInit() {
@@ -174,16 +185,20 @@ export class BooksService implements OnModuleInit {
       throw new Error(`不支持的文件格式: ${ext}`);
     }
 
-    const destPath = join(this.primaryEbookPath, originalname);
+    // Only the plain file name is used — a client must not be able to
+    // smuggle a path (`../../evil.epub`) into the upload directory.
+    const safeName = safeFileName(originalname);
+
+    const destPath = resolveWithinRoot(this.primaryEbookPath, safeName);
 
     // If file already exists, append a number
-    let finalFileName = originalname;
+    let finalFileName = safeName;
     let finalDestPath = destPath;
     let counter = 1;
     while (existsSync(finalDestPath)) {
-      const nameWithoutExt = originalname.replace(/\.[^/.]+$/, '');
+      const nameWithoutExt = safeName.replace(/\.[^/.]+$/, '');
       finalFileName = `${nameWithoutExt} (${counter}).${ext}`;
-      finalDestPath = join(this.primaryEbookPath, finalFileName);
+      finalDestPath = resolveWithinRoot(this.primaryEbookPath, finalFileName);
       counter++;
     }
 

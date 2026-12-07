@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Response } from 'express';
+import { UnsafePathError } from '../utils/path-guard';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
@@ -32,6 +33,12 @@ export class HttpExceptionFilter implements ExceptionFilter {
         error = (e.error as string) || error;
         details = e.details;
       }
+    } else if (exception instanceof UnsafePathError) {
+      // A path that escapes the authorized directory is a client
+      // error, not a server error.
+      status = HttpStatus.BAD_REQUEST;
+      message = exception.message;
+      error = 'Bad Request';
     } else if (exception instanceof Error) {
       message = exception.message;
       this.logger.error(`Unhandled error: ${exception.message}`, exception.stack);

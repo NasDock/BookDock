@@ -14,6 +14,11 @@ import { readdir, stat, readFile } from 'fs/promises';
 import { join } from 'path';
 import { PRISMA_CLIENT } from '../../config/database.module';
 import {
+    decodePathFully,
+    normalizeRelativePath,
+    resolveWithinRoot,
+} from '../../common/utils/path-guard';
+import {
     CreateSourceDto,
     UpdateSourceDto,
     SourceResponseDto,
@@ -257,18 +262,22 @@ export class SourceService {
         }
 
         const basePath = this.getBasePath(source);
-        const remotePath = this.joinPath(basePath, path);
+        // The client supplied path is always relative to the source
+        // root. `../../etc/passwd` (also percent encoded) is rejected
+        // before it reaches the filesystem layer.
+        const relative = this.toRelativeForSource(source, path);
+        const remotePath = this.joinPath(basePath, relative);
 
         try {
             switch (source.type) {
                 case 'local': {
                     const localPath = source.localConfig?.path || this.configService.get<string>('app.sourceLocalPath', '/data/sources');
-                    const targetPath = join(localPath, remotePath);
+                    const targetPath = resolveWithinRoot(localPath, relative);
                     const entries = await readdir(targetPath, { withFileTypes: true });
                     const files: SourceFileItemDto[] = [];
                     for (const entry of entries) {
                         const entryPath = join(remotePath, entry.name);
-                        const fullPath = join(localPath, entryPath);
+                        const fullPath = resolveWithinRoot(localPath, join(relative, entry.name));
                         const entryStat = await stat(fullPath);
                         files.push({
                             path: entryPath,
@@ -333,14 +342,15 @@ export class SourceService {
         }
 
         const basePath = this.getBasePath(source);
-        const remotePath = this.joinPath(basePath, filePath);
+        const relative = this.toRelativeForSource(source, filePath);
+        const remotePath = this.joinPath(basePath, relative);
 
         try {
             switch (source.type) {
                 case 'local': {
                     const localPath = source.localConfig?.path || this.configService.get<string>('app.sourceLocalPath', '/data/sources');
-                    const filePath = join(localPath, remotePath);
-                    return await readFile(filePath);
+                    const safePath = resolveWithinRoot(localPath, relative);
+                    return await readFile(safePath);
                 }
                 case 'smb': {
                     const config = this.decryptSMBConfig(source.smbConfig!);
@@ -527,6 +537,24 @@ export class SourceService {
         const cleanRelative = relative.startsWith('/') ? relative.substring(1) : relative;
         if (!cleanRelative) return base;
         return cleanBase ? `${cleanBase}/${cleanRelative}` : `/${cleanRelative}`;
+    }
+
+    /**
+     * Map a client supplied path to a path *relative to the source
+     * root*. Both `books/x.epub` and an absolute `/data/sources/books/
+     * x.epub` (the format returned by listFiles) are accepted, while
+     * anything that tries to climb out of the root is rejected.
+     */
+    private toRelativeForSource(source: StoredSource, rawPath: string): string {
+        const base = this.getBasePath(source);
+        const decoded = decodePathFully(rawPath ?? '');
+
+        let relative = decoded;
+        if (base && base !== '/' && (decoded === base || decoded.startsWith(base + '/'))) {
+            relative = decoded.slice(base.length);
+        }
+
+        return normalizeRelativePath(relative);
     }
 
     private toResponse(source: StoredSource): SourceResponseDto {
