@@ -57,7 +57,14 @@ const CUSTOM_AUTH_PATHS = new Set([
 
 function normalizePath(request: Request): string {
   const pathname = (request.originalUrl || request.url || '').split('?')[0];
-  return pathname.replace(/\/+$/, '') || '/';
+  const trimmed = pathname.replace(/\/+$/, '') || '/';
+  // 反向代理可能把服务挂在子路径下（如 /bookdock/api/auth/login）。
+  // 统一截掉 /api 之前的前缀再做白名单匹配，避免登录/注册等公开接口被误判为 401。
+  const apiIndex = trimmed.indexOf('/api/');
+  if (apiIndex > 0) {
+    return trimmed.slice(apiIndex);
+  }
+  return trimmed;
 }
 
 function isRestrictedPath(pathname: string): boolean {
@@ -85,10 +92,12 @@ function extractToken(request: Request): string | undefined {
 }
 
 /**
- * 全局 guard：默认所有接口都需要鉴权。
+ * 全局 guard：默认所有 /api/* 业务接口都需要鉴权。
  * - bd_ 前缀：远程访问 API Token，走 ApiKeyService 校验；账号类接口禁止访问。
  * - 其他 token：常规登录 JWT，走 JwtService 校验。
- * - 无 token：除 PUBLIC_PATHS 白名单外，一律 401。
+ * - 无 token：除 PUBLIC_PATHS 白名单（登录/注册/短信/支付回调等）外，一律 401。
+ * - 非 /api/* 路径（静态资源、封面、音频）与 CORS 预检不拦截。
+ * - 路径匹配对反向代理子路径（如 /bookdock/api/...）做了归一化，白名单始终生效。
  */
 @Injectable()
 export class ApiTokenGuard implements CanActivate {
@@ -104,7 +113,19 @@ export class ApiTokenGuard implements CanActivate {
     }
 
     const request = context.switchToHttp().getRequest<Request>();
+
+    // CORS 预检请求一律放行，避免预检被 401 导致浏览器登录请求发不出去。
+    if (request.method === 'OPTIONS') {
+      return true;
+    }
+
     const pathname = normalizePath(request);
+
+    // 只约束 /api/* 业务接口；静态资源、封面、音频等非 API 路径不拦截，
+    // 避免把登录页等公开资源也挡在 401 之外。
+    if (!pathname.startsWith('/api/') && pathname !== '/api') {
+      return true;
+    }
 
     if (isPublicPath(pathname)) {
       return true;
