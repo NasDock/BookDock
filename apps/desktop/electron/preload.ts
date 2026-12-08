@@ -17,4 +17,17 @@ contextBridge.exposeInMainWorld('electron', {
   // Metadata or Env
   isElectron: true,
   platform: process.platform,
+
+  // 自定义标题栏窗口控制（Windows）
+  windowControls: {
+    minimize: () => ipcRenderer.invoke('window-minimize'),
+    maximize: () => ipcRenderer.invoke('window-maximize'),
+    close: () => ipcRenderer.invoke('window-close'),
+    isMaximized: () => ipcRenderer.invoke('window-is-maximized'),
+    onMaximizedChange: (callback: (maximized: boolean) => void) => {
+      const subscription = (_event: any, maximized: boolean) => callback(maximized);
+      ipcRenderer.on('window-maximized-changed', subscription);
+      return () => ipcRenderer.removeListener('window-maximized-changed', subscription);
+    },
+  },
 });

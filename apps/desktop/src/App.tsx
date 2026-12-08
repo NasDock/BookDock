@@ -48,6 +48,7 @@ import { useAuthStore, useThemeStore } from "./stores/authStore";
 import { getSavedApiBaseUrl } from "./utils/network";
 
 import UpdateModal from "./components/UpdateModal";
+import WindowTitleBar from "./components/WindowTitleBar";
 import { useCheckUpdate } from "./hooks/useCheckUpdate";
 
 import "./styles.css";
@@ -157,6 +158,13 @@ function AppLayout({ children }: { children: React.ReactNode }) {
   const [syncing, setSyncing] = useState<string | null>(null);
   const syncMenuRef = useRef<HTMLDivElement>(null);
 
+  const electronPlatform =
+    typeof window !== "undefined"
+      ? ((window as any).electron?.platform as string | undefined)
+      : undefined;
+  const isWindows = electronPlatform === "win32";
+  const isMac = electronPlatform === "darwin";
+
   useEffect(() => {
     refreshVipStatus().finally(() => setVipChecked(true));
     const interval = setInterval(() => {
@@ -206,7 +214,12 @@ function AppLayout({ children }: { children: React.ReactNode }) {
   };
 
   if (!isAuthenticated) {
-    return <>{children}</>;
+    return (
+      <>
+        {isWindows && <WindowTitleBar />}
+        {children}
+      </>
+    );
   }
 
   // Hide global header on reader and login pages
@@ -224,11 +237,19 @@ function AppLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
+      {isWindows && <WindowTitleBar />}
       {!isReaderPage && !isLoginPage && (
         <>
           {/* Desktop Header */}
-          <header className="hidden md:block sticky top-0 z-50 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 shadow-sm">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <header
+            className={`hidden md:block sticky z-50 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 shadow-sm ${
+              isWindows ? "top-9" : "top-0"
+            }`}
+          >
+            <div
+              className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8"
+              style={isMac ? { paddingLeft: 80 } : undefined}
+            >
               <div className="flex items-center h-16">
                 {/* Left: Logo */}
                 <div className="flex-shrink-0 w-48">
@@ -415,7 +436,7 @@ function AppLayout({ children }: { children: React.ReactNode }) {
       <main
         className={
           isReaderPage || isLoginPage
-            ? "h-screen flex flex-col"
+            ? `${isWindows ? "h-[calc(100vh-2.25rem)]" : "h-screen"} flex flex-col`
             : "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-24 md:pb-8"
         }
       >
