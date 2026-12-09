@@ -46,7 +46,7 @@ export default function WindowTitleBar() {
   return (
     <div
       style={dragStyle}
-      className="sticky top-0 z-[60] flex h-9 shrink-0 select-none items-center justify-between border-b border-gray-200 bg-white px-3 dark:border-gray-700 dark:bg-gray-800"
+      className="sticky top-0 z-[60] flex h-9 shrink-0 select-none items-center justify-between bg-white px-3 dark:bg-gray-800"
     >
       <div className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-200">
         <BookOpen className="h-4 w-4" />

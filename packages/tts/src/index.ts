@@ -25,6 +25,21 @@ import {
 
 export type { Paragraph, TTSProvider, TTSVoice } from '@bookdock/api-client';
 
+/** 默认朗读音色：大陆国语·云扬（Edge TTS ShortName = zh-CN-YunyangNeural） */
+export const DEFAULT_TTS_VOICE_ID = 'zh-CN-YunyangNeural';
+
+/** 无已选音色时的默认选择：优先云扬，其次任意中文音色，最后退回列表首项。
+ *  与鸿蒙端 TTSScreen.preferredVoiceId() 保持一致。 */
+export function pickDefaultVoiceId(voices: TTSVoice[]): string {
+  if (voices.length === 0) return DEFAULT_TTS_VOICE_ID;
+  const yunyang = voices.find((v) => v.id === DEFAULT_TTS_VOICE_ID);
+  if (yunyang) return yunyang.id;
+  const chinese = voices.find((v) =>
+    (v.language || v.lang || '').toLowerCase().startsWith('zh'),
+  );
+  return chinese ? chinese.id : voices[0].id;
+}
+
 export interface TTSConfig {
   provider?: string;
   voiceId?: string;

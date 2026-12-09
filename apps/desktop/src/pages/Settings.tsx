@@ -6,6 +6,7 @@ import {
 } from "@bookdock/api-client";
 import { useAuth } from "@bookdock/auth";
 import type { ReaderMode } from "@bookdock/ebook-reader";
+import { pickDefaultVoiceId } from "@bookdock/tts";
 import {
   Button,
   Card,
@@ -388,6 +389,8 @@ export default function Settings() {
           const voicesRes = await apiClient.getVoices(finalProvider);
           if (voicesRes.success && voicesRes.data) {
             setAvailableVoices(voicesRes.data);
+            // 未保存过音色时默认大陆国语·云扬
+            if (!ttsVoice) setTtsVoice(pickDefaultVoiceId(voicesRes.data));
           }
         }
       } catch {
@@ -405,7 +408,10 @@ export default function Settings() {
     try {
       const apiClient = getApiClient();
       const res = await apiClient.getVoices(newProvider);
-      if (res.success && res.data) setAvailableVoices(res.data);
+      if (res.success && res.data) {
+        setAvailableVoices(res.data);
+        setTtsVoice(pickDefaultVoiceId(res.data));
+      }
     } catch {
       // ignore
     }

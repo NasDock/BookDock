@@ -17,6 +17,7 @@ import {
   TtsProgressRecord,
 } from "@bookdock/api-client";
 import {
+  pickDefaultVoiceId,
   TTSManager,
   TTSOverrides,
   TTSProgress,
@@ -46,6 +47,7 @@ import React, {
   useState,
 } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { isWindowsDesktop } from "../components/WindowTitleBar";
 import { getCoverImageUrl } from "../utils/network";
 
 function BookCover({
@@ -103,6 +105,8 @@ export default function ReaderTTS() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  // Windows 下有 36px 自绘标题栏，页面需整体下移避让
+  const isWindows = isWindowsDesktop();
 
   // ── Book + chapter state ─────────────────────────────────────────────
   const [book, setBook] = useState<Book | null>(null);
@@ -201,11 +205,9 @@ export default function ReaderTTS() {
         const vs = await manager.loadVoices(provider, language);
         if (cancelled) return;
         setVoices(vs);
-        // If current voiceId isn't in the new list, reset to the first
-        if (voiceId && !vs.find((v) => v.id === voiceId)) {
-          setVoiceId(vs[0]?.id || "");
-        } else if (!voiceId && vs[0]) {
-          setVoiceId(vs[0].id);
+        // 无已选音色或已选音色不在列表中时，默认云扬（其次中文音色）
+        if (!voiceId || !vs.find((v) => v.id === voiceId)) {
+          setVoiceId(pickDefaultVoiceId(vs));
         }
       } finally {
         if (!cancelled) setVoicesLoading(false);
@@ -762,12 +764,20 @@ export default function ReaderTTS() {
   };
 
   return (
-    <div className="h-screen bg-gray-50 dark:bg-gray-900 flex flex-col overflow-hidden">
+    <div
+      className={`bg-gray-50 dark:bg-gray-900 flex flex-col overflow-hidden ${
+        isWindows ? "h-[calc(100vh-2.25rem)]" : "h-screen"
+      }`}
+    >
       <main className="flex-1 flex flex-col lg:flex-row overflow-hidden">
         {/* Sidebar */}
         <div className="lg:w-96 bg-white dark:bg-gray-800 border-b lg:border-b-0 lg:border-r border-gray-200 dark:border-gray-700 flex flex-col shrink-0">
           {/* Sidebar header: back button + chapter title */}
-          <div className="sticky top-0 z-20 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
+          <div
+            className={`sticky z-20 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 ${
+              isWindows ? "top-9" : "top-0"
+            }`}
+          >
             <div className="flex items-center px-4 h-14">
               <button
                 onClick={async () => {
