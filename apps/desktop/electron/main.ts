@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -32,6 +32,9 @@ let settings = {
 function createWindow() {
   console.log('Main process using preload script at:', preload);
 
+  const isMac = process.platform === 'darwin';
+  const isWindows = process.platform === 'win32';
+
   win = new BrowserWindow({
     width: 1200,
     height: 800,
@@ -39,6 +42,10 @@ function createWindow() {
     minHeight: 600,
     title: 'BookDock - 书仓',
     icon: path.join(process.env.VITE_PUBLIC!, 'logo.png'),
+    // macOS: 隐藏原生标题栏文字，只保留红黄绿三个系统按钮
+    ...(isMac ? { titleBarStyle: 'hiddenInset' as const } : {}),
+    // Windows: 去掉原生边框，改由前端渲染自定义标题栏和窗口按钮
+    ...(isWindows ? { frame: false } : {}),
     webPreferences: {
       preload,
       nodeIntegration: false,
@@ -55,6 +62,21 @@ function createWindow() {
     console.log('Main process loading app://./index.html');
     win.loadURL('app://./index.html');
   }
+
+  // 自定义标题栏需要同步最大化状态，用于切换最大化/还原图标
+  const currentWindow = win;
+  const notifyMaximized = () => {
+    if (!currentWindow.isDestroyed()) {
+      currentWindow.webContents.send(
+        'window-maximized-changed',
+        currentWindow.isMaximized(),
+      );
+    }
+  };
+  currentWindow.on('maximize', notifyMaximized);
+  currentWindow.on('unmaximize', notifyMaximized);
+  currentWindow.on('resize', notifyMaximized);
+  currentWindow.webContents.on('did-finish-load', notifyMaximized);
 }
 
 // Register custom protocol before app is ready
@@ -88,6 +110,11 @@ app.whenReady().then(() => {
       return new Response('Internal error', { status: 500 });
     }
   });
+
+  // Windows: frame:false 后不再显示 File/Edit/View/Window 菜单栏
+  if (process.platform === 'win32') {
+    Menu.setApplicationMenu(null);
+  }
 
   createWindow();
 
@@ -201,6 +228,29 @@ ipcMain.handle('show_main_window', () => {
   if (win) win.show();
   return { success: true };
 });
+
+// 自定义标题栏窗口控制（Windows）
+ipcMain.handle('window-minimize', () => {
+  win?.minimize();
+  return { success: true };
+});
+
+ipcMain.handle('window-maximize', () => {
+  if (!win) return false;
+  if (win.isMaximized()) {
+    win.unmaximize();
+  } else {
+    win.maximize();
+  }
+  return win.isMaximized();
+});
+
+ipcMain.handle('window-close', () => {
+  win?.close();
+  return { success: true };
+});
+
+ipcMain.handle('window-is-maximized', () => win?.isMaximized() ?? false);
 
 ipcMain.handle('import_local_book', async (_, { filePath }) => {
   const fileName = path.basename(filePath);

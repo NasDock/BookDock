@@ -6,7 +6,7 @@
  * play. The real per-paragraph experience is in Reader-TTS.
  */
 import { Paragraph, TTSVoice } from "@bookdock/api-client";
-import { TTSManager, TTSState } from "@bookdock/tts";
+import { pickDefaultVoiceId, TTSManager, TTSState } from "@bookdock/tts";
 import { Pause, Play, Square, Volume2 } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
 
@@ -32,7 +32,7 @@ export const TTSControls: React.FC<Props> = ({
     manager.initialize("edge").then(() => {
       const vs = manager.getAvailableVoices();
       setVoices(vs);
-      if (vs[0]) setVoice(vs[0].id);
+      setVoice(pickDefaultVoiceId(vs));
     });
     return () => {
       void manager.stop();

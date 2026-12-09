@@ -25,6 +25,62 @@ import {
 
 export type { Paragraph, TTSProvider, TTSVoice } from '@bookdock/api-client';
 
+/** 默认朗读音色：大陆国语·云扬（Edge TTS ShortName = zh-CN-YunyangNeural） */
+export const DEFAULT_TTS_VOICE_ID = 'zh-CN-YunyangNeural';
+
+/** 无已选音色时的默认选择：优先云扬，其次任意中文音色，最后退回列表首项。
+ *  与鸿蒙端 TTSScreen.preferredVoiceId() 保持一致。 */
+export function pickDefaultVoiceId(voices: TTSVoice[]): string {
+  if (voices.length === 0) return DEFAULT_TTS_VOICE_ID;
+  const yunyang = voices.find((v) => v.id === DEFAULT_TTS_VOICE_ID);
+  if (yunyang) return yunyang.id;
+  const chinese = voices.find((v) =>
+    (v.language || v.lang || '').toLowerCase().startsWith('zh'),
+  );
+  return chinese ? chinese.id : voices[0].id;
+}
+
+export const PREVIEW_TEXT = '你好，这是一段语音试听，欢迎使用书仓听书。';
+
+/** 试听指定音色（走新的 /tts/synthesize 接口，不落 bookId，不影响阅读进度）。
+ *  返回 stop 函数，便于连续点击时中断上一段试听。 */
+export async function speakPreview(opts: {
+  provider?: string;
+  voiceId?: string;
+  rate?: number;
+  volume?: number;
+  text?: string;
+  onEnd?: () => void;
+}): Promise<() => void> {
+  const api = getApiClient();
+  const r = await api.synthesizeParagraph({
+    text: opts.text || PREVIEW_TEXT,
+    provider: opts.provider || 'edge',
+    voice: opts.voiceId || DEFAULT_TTS_VOICE_ID,
+    rate: opts.rate ?? 1.0,
+    volume: opts.volume ?? 1.0,
+  });
+  if (!r.success || !r.data) throw new Error(r.error || '试听合成失败');
+
+  const url = r.data.url.startsWith('http')
+    ? r.data.url
+    : `${api.serverBaseURL}${r.data.url}`;
+  const audio = new Audio(url);
+  audio.playbackRate = opts.rate ?? 1.0;
+  audio.volume = opts.volume ?? 1.0;
+  const stop = () => {
+    audio.pause();
+    audio.currentTime = 0;
+  };
+  audio.onended = () => {
+    stop();
+    opts.onEnd?.();
+  };
+  audio.onerror = () => opts.onEnd?.();
+  await audio.play();
+  return stop;
+}
+
 export interface TTSConfig {
   provider?: string;
   voiceId?: string;
@@ -53,6 +109,24 @@ export interface TTSProgress {
 }
 
 export type TTSState = 'idle' | 'playing' | 'paused' | 'loading' | 'error';
+
+/** Identifies what is currently being listened to. Used by the global
+ *  mini player to label playback and to deep-link back to the detail page. */
+export interface TTSPlaybackContext {
+  bookId?: string;
+  bookTitle?: string;
+  chapterIndex?: number;
+  chapterTitle?: string;
+}
+
+/** Immutable-enough snapshot consumed by global listeners (mini player). */
+export interface TTSManagerSnapshot {
+  state: TTSState;
+  progress: TTSProgress;
+  context: TTSPlaybackContext;
+  /** True while there is a chapter loaded and playback is active/pending. */
+  isActive: boolean;
+}
 
 export interface TTSEventCallbacks {
   onStart?: () => void;
@@ -105,6 +179,10 @@ export class TTSManager {
    *  should resume. Set by callers via play(startOffsetMs) and
    *  consumed by playCurrent(). */
   private pendingOffsetMs = 0;
+  /** What is being played — survives page unmount so the global mini
+   *  player can show it and navigate back to the right book. */
+  private context: TTSPlaybackContext = {};
+  private listeners = new Set<(snapshot: TTSManagerSnapshot) => void>();
 
   async initialize(provider = 'edge'): Promise<void> {
     await this.loadProviders();
@@ -150,8 +228,56 @@ export class TTSManager {
   getAvailableVoices(): TTSVoice[] { return this.voices; }
   getState(): TTSState { return this.state; }
   getProgress(): TTSProgress { return this.progress; }
+  getParagraphs(): Paragraph[] { return this.paragraphs; }
+  getContext(): TTSPlaybackContext { return { ...this.context }; }
 
-  setConfig(cfg: TTSConfig) { this.cfg = { ...this.cfg, ...cfg }; }
+  /** Rebind UI callbacks when a page remounts over an ongoing playback,
+   *  without restarting it. */
+  setCallbacks(cb: TTSEventCallbacks) { this.cb = cb; }
+
+  setPlaybackContext(ctx: TTSPlaybackContext) {
+    this.context = { ...this.context, ...ctx };
+    this._emit();
+  }
+
+  getSnapshot(): TTSManagerSnapshot {
+    return {
+      state: this.state,
+      progress: { ...this.progress },
+      context: {
+        bookId: this.cfg.bookId,
+        chapterIndex: this.cfg.chapterIndex,
+        ...this.context,
+      },
+      isActive: this.paragraphs.length > 0 &&
+        (this.state === 'playing' || this.state === 'paused' || this.state === 'loading'),
+    };
+  }
+
+  /** Subscribe to global playback state. Immediately emits the current
+   *  snapshot, and returns an unsubscribe function. */
+  subscribe(listener: (snapshot: TTSManagerSnapshot) => void): () => void {
+    this.listeners.add(listener);
+    listener(this.getSnapshot());
+    return () => { this.listeners.delete(listener); };
+  }
+
+  private _emit() {
+    const snapshot = this.getSnapshot();
+    this.listeners.forEach((listener) => listener(snapshot));
+  }
+
+  setConfig(cfg: TTSConfig) {
+    // 音色/provider 变化时必须丢弃旧音频缓存，否则上一首/下一首会继续
+    // 播放旧音色的音频（缓存以段落 id 为 key，与音色无关）。
+    if (
+      (cfg.voiceId !== undefined && cfg.voiceId !== this.cfg.voiceId) ||
+      (cfg.provider !== undefined && cfg.provider !== this.cfg.provider)
+    ) {
+      this._clearCache();
+    }
+    this.cfg = { ...this.cfg, ...cfg };
+  }
   setProvider(p: string) {
     if (this.cfg.provider !== p) {
       this._clearCache();
@@ -219,6 +345,7 @@ export class TTSManager {
       this.state = 'playing';
       this.progress.isPlaying = true;
       this.cb.onResume?.();
+      this._emit();
     }
   }
 
@@ -228,6 +355,7 @@ export class TTSManager {
       this.state = 'paused';
       this.progress.isPlaying = false;
       this.cb.onPause?.();
+      this._emit();
       await this.persistProgress();
     }
   }
@@ -244,6 +372,7 @@ export class TTSManager {
     this.cache.clear();
     this.audio = null;
     this.activeOverrides = null;
+    this._emit();
     await this.persistProgress(true);
   }
 
@@ -273,7 +402,9 @@ export class TTSManager {
   private async playCurrent(autoAdvance = true): Promise<void> {
     if (this.currentIndex >= this.paragraphs.length) {
       this.state = 'idle';
+      this.progress.isPlaying = false;
       this.cb.onEnd?.();
+      this._emit();
       return;
     }
     const para = this.paragraphs[this.currentIndex];
@@ -292,6 +423,7 @@ export class TTSManager {
     }
 
     this.state = 'loading';
+    this._emit();
     const audios: HTMLAudioElement[] = [];
     try {
       for (let i = 0; i < chunks.length; i++) {
@@ -336,12 +468,14 @@ export class TTSManager {
     } catch (err) {
       this.state = 'error';
       this.cb.onError?.(err as Error);
+      this._emit();
       return;
     }
 
     this.state = 'playing';
     this.progress.isPlaying = true;
     this.cb.onStart?.();
+    this._emit();
     this.audio = audios[0];
     this.attachAudioListeners(autoAdvance);
     try {
@@ -388,6 +522,7 @@ export class TTSManager {
     this.progress.paragraphProgress = Number.isFinite(dur) && dur > 0 ? cur / dur : 0;
     this.progress.chapterProgress = (this.currentIndex + this.progress.paragraphProgress) / Math.max(1, this.paragraphs.length);
     this.cb.onProgress?.(this.progress);
+    this._emit();
     const now = Date.now();
     if (now - this.lastSaveAt > 5000) {
       this.lastSaveAt = now;
@@ -401,6 +536,7 @@ export class TTSManager {
       this.state = 'idle';
       this.progress.isPlaying = false;
       this.cb.onEnd?.();
+      this._emit();
       void this.persistProgress(true);
       return;
     }
@@ -410,6 +546,7 @@ export class TTSManager {
   private _onError = () => {
     this.state = 'error';
     this.cb.onError?.(new Error('Audio playback error'));
+    this._emit();
   };
 
   private attachAudioListeners(autoAdvance: boolean) {

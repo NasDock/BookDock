@@ -17,7 +17,9 @@ import {
   TtsProgressRecord,
 } from "@bookdock/api-client";
 import {
-  TTSManager,
+  getTTSManager,
+  pickDefaultVoiceId,
+  speakPreview,
   TTSOverrides,
   TTSProgress,
   TTSProvider,
@@ -36,6 +38,8 @@ import {
   Settings,
   SkipBack,
   SkipForward,
+  Square,
+  Volume2,
   X,
 } from "lucide-react";
 import React, {
@@ -46,6 +50,7 @@ import React, {
   useState,
 } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { isWindowsDesktop } from "../components/WindowTitleBar";
 import { getCoverImageUrl } from "../utils/network";
 
 function BookCover({
@@ -103,6 +108,8 @@ export default function ReaderTTS() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  // Windows 下有 36px 自绘标题栏，页面需整体下移避让
+  const isWindows = isWindowsDesktop();
 
   // ── Book + chapter state ─────────────────────────────────────────────
   const [book, setBook] = useState<Book | null>(null);
@@ -154,6 +161,8 @@ export default function ReaderTTS() {
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
   const [showTtsSettings, setShowTtsSettings] = useState(false);
   const [voicesLoading, setVoicesLoading] = useState(false);
+  const [isPreviewing, setIsPreviewing] = useState(false);
+  const stopPreviewRef = useRef<(() => void) | null>(null);
   // Sleep timer: minutes remaining, or 0 = off
   const [sleepMinutes, setSleepMinutes] = useState(0);
   const [sleepRemaining, setSleepRemaining] = useState(0); // seconds
@@ -164,9 +173,8 @@ export default function ReaderTTS() {
   >("custom");
   const [customSleepInput, setCustomSleepInput] = useState("");
 
-  const managerRef = useRef<TTSManager | null>(null);
-  if (!managerRef.current) managerRef.current = new TTSManager();
-  const manager = managerRef.current;
+  // 全局单例：离开页面时播放不中断，mini 播放器可继续控制并跳回本页。
+  const manager = getTTSManager();
 
   const paragraphRefs = useRef<(HTMLParagraphElement | null)[]>([]);
   const bookIdRef = useRef<string | undefined>(undefined);
@@ -186,7 +194,8 @@ export default function ReaderTTS() {
       }
     })();
     return () => {
-      void manager.stop();
+      // 页面卸载只解绑事件，不停止全局播放（mini 播放器接管）。
+      manager.setCallbacks({});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [manager]);
@@ -201,11 +210,9 @@ export default function ReaderTTS() {
         const vs = await manager.loadVoices(provider, language);
         if (cancelled) return;
         setVoices(vs);
-        // If current voiceId isn't in the new list, reset to the first
-        if (voiceId && !vs.find((v) => v.id === voiceId)) {
-          setVoiceId(vs[0]?.id || "");
-        } else if (!voiceId && vs[0]) {
-          setVoiceId(vs[0].id);
+        // 无已选音色或已选音色不在列表中时，默认云扬（其次中文音色）
+        if (!voiceId || !vs.find((v) => v.id === voiceId)) {
+          setVoiceId(pickDefaultVoiceId(vs));
         }
       } finally {
         if (!cancelled) setVoicesLoading(false);
@@ -258,8 +265,18 @@ export default function ReaderTTS() {
           setError(r.error || "加载书籍失败");
           return;
         }
+        // 切换到另一本书时先停掉旧书，避免音频与页面内容错位。
+        const prior = manager.getSnapshot();
+        if (
+          prior.isActive &&
+          prior.context.bookId &&
+          prior.context.bookId !== r.data.id
+        ) {
+          await manager.stop();
+        }
         setBook(r.data);
         bookIdRef.current = r.data.id;
+        manager.setPlaybackContext({ bookId: r.data.id, bookTitle: r.data.title });
 
         const chRes = await apiClient.getChapters(id);
         if (!chRes.success || !chRes.data || chRes.data.length === 0) {
@@ -268,6 +285,46 @@ export default function ReaderTTS() {
         }
         setChapters(chRes.data);
         chaptersRef.current = chRes.data;
+
+        // 从 mini 播放器跳回时，全局播放仍在继续。直接接管现有状态，
+        // 不能走下面的云端进度恢复，否则会用旧进度覆盖正在播放的段落。
+        const snap = manager.getSnapshot();
+        const liveParagraphs = manager.getParagraphs();
+        if (
+          snap.isActive &&
+          snap.context.bookId === id &&
+          liveParagraphs.length > 0
+        ) {
+          const liveCi = snap.context.chapterIndex ?? 0;
+          setChapterIndex(liveCi);
+          chapterIndexRef.current = liveCi;
+          setChapterTitle(
+            snap.context.chapterTitle ||
+              chRes.data.find((c) => c.index === liveCi)?.title ||
+              "",
+          );
+          setParagraphs(liveParagraphs);
+          paragraphsRef.current = liveParagraphs;
+          paragraphRefs.current = new Array(liveParagraphs.length).fill(null);
+          setProgress(snap.progress);
+          setState(snap.state);
+          manager.setCallbacks({
+            onStart: () => setState("playing"),
+            onPause: () => setState("paused"),
+            onResume: () => setState("playing"),
+            onEnd: () => setState("idle"),
+            onError: (e) => {
+              setError(e.message || "朗读失败");
+              setState("error");
+            },
+            onProgress: (p) => setProgress(p),
+            onParagraphChange: (idx) =>
+              setProgress((prev) => ({ ...prev, paragraphIndex: idx })),
+          });
+          setIsLoading(false);
+          return;
+        }
+
         // Chapter index + resume decision:
         //   source=reader → start from the chapter currently being read;
         //                   resume only if it is also the last half-listened chapter.
@@ -421,6 +478,7 @@ export default function ReaderTTS() {
       return;
     }
     setChapterTitle(r.data.title);
+    manager.setPlaybackContext({ chapterIndex: effectiveCi, chapterTitle: r.data.title });
     setParagraphs(r.data.paragraphs);
     paragraphsRef.current = r.data.paragraphs;
     paragraphRefs.current = new Array(r.data.paragraphs.length).fill(null);
@@ -655,6 +713,33 @@ export default function ReaderTTS() {
     setErrorNonce((n) => n + 1);
   }, []);
 
+  // 试听当前选中的音色（不影响正在播放的章节音频）
+  const handlePreviewVoice = useCallback(async () => {
+    if (isPreviewing) {
+      stopPreviewRef.current?.();
+      stopPreviewRef.current = null;
+      setIsPreviewing(false);
+      return;
+    }
+    setIsPreviewing(true);
+    try {
+      stopPreviewRef.current = await speakPreview({
+        provider,
+        voiceId,
+        rate,
+        volume,
+        onEnd: () => {
+          stopPreviewRef.current = null;
+          setIsPreviewing(false);
+        },
+      });
+    } catch (e) {
+      stopPreviewRef.current = null;
+      setIsPreviewing(false);
+      showError(`试听失败：${(e as Error).message}`);
+    }
+  }, [isPreviewing, provider, voiceId, rate, volume, showError]);
+
   // ── Sleep timer ──────────────────────────────────────────────────────
   useEffect(() => {
     if (sleepMinutes <= 0) {
@@ -762,12 +847,20 @@ export default function ReaderTTS() {
   };
 
   return (
-    <div className="h-screen bg-gray-50 dark:bg-gray-900 flex flex-col overflow-hidden">
+    <div
+      className={`bg-gray-50 dark:bg-gray-900 flex flex-col overflow-hidden ${
+        isWindows ? "h-[calc(100vh-2.25rem)]" : "h-screen"
+      }`}
+    >
       <main className="flex-1 flex flex-col lg:flex-row overflow-hidden">
         {/* Sidebar */}
         <div className="lg:w-96 bg-white dark:bg-gray-800 border-b lg:border-b-0 lg:border-r border-gray-200 dark:border-gray-700 flex flex-col shrink-0">
           {/* Sidebar header: back button + chapter title */}
-          <div className="sticky top-0 z-20 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
+          <div
+            className={`sticky z-20 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 ${
+              isWindows ? "top-9" : "top-0"
+            }`}
+          >
             <div className="flex items-center px-4 h-14">
               <button
                 onClick={async () => {
@@ -778,7 +871,7 @@ export default function ReaderTTS() {
                     paragraphIndex: progress.paragraphIndex,
                     offsetMs,
                   });
-                  await manager.stop();
+                  // 不停止播放：返回后由全局 mini 播放器继续展示与控制。
                   // Ensure the global last-read pointer is flushed even if
                   // the manager's internal config lacked a bookId.
                   if (book?.id) {
@@ -950,19 +1043,38 @@ export default function ReaderTTS() {
                         <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">
                           语音
                         </label>
-                        <select
-                          value={voiceId}
-                          onChange={(e) => setVoiceId(e.target.value)}
-                          disabled={voicesLoading}
-                          className="w-full px-2 py-1.5 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
-                        >
-                          <option value="">默认</option>
-                          {voices.map((v) => (
-                            <option key={v.id} value={v.id}>
-                              {v.name} ({v.language || v.lang || ""})
-                            </option>
-                          ))}
-                        </select>
+                        <div className="flex gap-1">
+                          <select
+                            value={voiceId}
+                            onChange={(e) => setVoiceId(e.target.value)}
+                            disabled={voicesLoading}
+                            className="flex-1 min-w-0 px-2 py-1.5 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
+                          >
+                            <option value="">默认</option>
+                            {voices.map((v) => (
+                              <option key={v.id} value={v.id}>
+                                {v.name} ({v.language || v.lang || ""})
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={handlePreviewVoice}
+                            disabled={voicesLoading}
+                            title={isPreviewing ? "停止试听" : "试听当前音色"}
+                            className={`shrink-0 w-9 flex items-center justify-center rounded border border-gray-300 dark:border-gray-600 text-blue-500 hover:bg-blue-50 dark:hover:bg-gray-600 disabled:opacity-50 ${
+                              isPreviewing
+                                ? "bg-blue-100 dark:bg-blue-900/40"
+                                : "bg-white dark:bg-gray-700"
+                            }`}
+                          >
+                            {isPreviewing ? (
+                              <Square className="w-3.5 h-3.5" />
+                            ) : (
+                              <Volume2 className="w-4 h-4" />
+                            )}
+                          </button>
+                        </div>
                       </div>
                       <p className="text-[11px] text-gray-400 pt-1 border-t border-gray-100 dark:border-gray-700">
                         仅对当前听书生效，不影响全局默认。

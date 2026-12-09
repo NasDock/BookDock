@@ -26,6 +26,7 @@ import React, {
   useState,
 } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { isWindowsDesktop } from "../components/WindowTitleBar";
 import { useReadingTimer } from "../hooks/useReadingTimer";
 import { useAuthStore } from "../stores/authStore";
 import { useReaderStore } from "../stores/themeStore";
@@ -40,6 +41,9 @@ import {
 
 // 设置 PDF.js worker
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker;
+
+// Windows 下有 36px 自绘标题栏，全屏阅读布局需整体下移避让
+const readerTopClass = isWindowsDesktop() ? "top-9" : "top-0";
 
 // ==================== Bookmark ====================
 interface Bookmark {
@@ -618,7 +622,9 @@ function PdfViewer({ url, currentPage, onPdfLoaded }: PdfViewerProps) {
   }, [ready, currentPage, calculateScale]);
 
   return (
-    <div className="fixed inset-0 pt-14 pb-16 bg-white dark:bg-gray-900 flex flex-col">
+    <div
+      className={`fixed inset-x-0 bottom-0 bg-white dark:bg-gray-900 flex flex-col pt-14 ${readerTopClass}`}
+    >
       <div
         ref={containerRef}
         className="flex-1 overflow-hidden flex justify-center items-center p-4"
@@ -714,9 +720,9 @@ function ReaderControls({
 
   return (
     <>
-      {/* Top bar */}
+      {/* Top bar —— Windows 下让出自绘标题栏的 36px，避免标题被遮挡 */}
       <div
-        className="fixed top-0 left-0 right-0 z-30"
+        className={`fixed left-0 right-0 z-30 ${readerTopClass}`}
         onMouseEnter={onMouseEnterTop}
         onMouseLeave={onMouseLeaveTop}
       >
