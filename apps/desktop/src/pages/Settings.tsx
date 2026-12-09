@@ -6,7 +6,7 @@ import {
 } from "@bookdock/api-client";
 import { useAuth } from "@bookdock/auth";
 import type { ReaderMode } from "@bookdock/ebook-reader";
-import { pickDefaultVoiceId } from "@bookdock/tts";
+import { pickDefaultVoiceId, speakPreview } from "@bookdock/tts";
 import {
   Button,
   Card,
@@ -31,7 +31,7 @@ import {
   Sun,
   Volume2,
 } from "lucide-react";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuthStore, useThemeStore } from "../stores/authStore";
 import { useReaderStore as useReaderStore2 } from "../stores/themeStore";
@@ -343,6 +343,8 @@ export default function Settings() {
   );
   const [availableVoices, setAvailableVoices] = useState<TTSVoice[]>([]);
   const [isSaving, setIsSaving] = useState(false);
+  const [isPreviewing, setIsPreviewing] = useState(false);
+  const stopPreviewRef = useRef<(() => void) | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
 
   // Page turn mode (persisted)
@@ -963,23 +965,35 @@ export default function Settings() {
             {/* Test TTS */}
             <button
               onClick={async () => {
+                if (isPreviewing) {
+                  stopPreviewRef.current?.();
+                  stopPreviewRef.current = null;
+                  setIsPreviewing(false);
+                  return;
+                }
+                setIsPreviewing(true);
                 try {
-                  const apiClient = getApiClient();
-                  const blob = await apiClient.convertToSpeech(
-                    "这是一个测试语音",
-                    ttsVoice || undefined,
-                  );
-                  const url = URL.createObjectURL(blob);
-                  const audio = new Audio(url);
-                  audio.play();
-                  audio.onended = () => URL.revokeObjectURL(url);
-                } catch {
-                  alert("语音试听失败，请检查后端 TTS 服务");
+                  stopPreviewRef.current = await speakPreview({
+                    provider: ttsProvider,
+                    voiceId: ttsVoice || undefined,
+                    rate: ttsRate,
+                    volume: ttsVolume,
+                    onEnd: () => {
+                      stopPreviewRef.current = null;
+                      setIsPreviewing(false);
+                    },
+                  });
+                } catch (e) {
+                  stopPreviewRef.current = null;
+                  setIsPreviewing(false);
+                  alert(`语音试听失败：${(e as Error).message}`);
                 }
               }}
-              className="text-sm text-blue-500 hover:text-blue-600 underline"
+              disabled={!ttsVoice}
+              className="text-sm text-blue-500 hover:text-blue-600 underline disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <Volume2 className="w-4 h-4 inline mr-1" /> 试听当前设置
+              <Volume2 className="w-4 h-4 inline mr-1" />
+              {isPreviewing ? "停止试听" : "试听当前设置"}
             </button>
 
             <Button

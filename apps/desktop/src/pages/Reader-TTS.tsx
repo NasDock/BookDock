@@ -18,6 +18,7 @@ import {
 } from "@bookdock/api-client";
 import {
   pickDefaultVoiceId,
+  speakPreview,
   TTSManager,
   TTSOverrides,
   TTSProgress,
@@ -37,6 +38,8 @@ import {
   Settings,
   SkipBack,
   SkipForward,
+  Square,
+  Volume2,
   X,
 } from "lucide-react";
 import React, {
@@ -158,6 +161,8 @@ export default function ReaderTTS() {
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
   const [showTtsSettings, setShowTtsSettings] = useState(false);
   const [voicesLoading, setVoicesLoading] = useState(false);
+  const [isPreviewing, setIsPreviewing] = useState(false);
+  const stopPreviewRef = useRef<(() => void) | null>(null);
   // Sleep timer: minutes remaining, or 0 = off
   const [sleepMinutes, setSleepMinutes] = useState(0);
   const [sleepRemaining, setSleepRemaining] = useState(0); // seconds
@@ -657,6 +662,33 @@ export default function ReaderTTS() {
     setErrorNonce((n) => n + 1);
   }, []);
 
+  // 试听当前选中的音色（不影响正在播放的章节音频）
+  const handlePreviewVoice = useCallback(async () => {
+    if (isPreviewing) {
+      stopPreviewRef.current?.();
+      stopPreviewRef.current = null;
+      setIsPreviewing(false);
+      return;
+    }
+    setIsPreviewing(true);
+    try {
+      stopPreviewRef.current = await speakPreview({
+        provider,
+        voiceId,
+        rate,
+        volume,
+        onEnd: () => {
+          stopPreviewRef.current = null;
+          setIsPreviewing(false);
+        },
+      });
+    } catch (e) {
+      stopPreviewRef.current = null;
+      setIsPreviewing(false);
+      showError(`试听失败：${(e as Error).message}`);
+    }
+  }, [isPreviewing, provider, voiceId, rate, volume, showError]);
+
   // ── Sleep timer ──────────────────────────────────────────────────────
   useEffect(() => {
     if (sleepMinutes <= 0) {
@@ -960,19 +992,38 @@ export default function ReaderTTS() {
                         <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">
                           语音
                         </label>
-                        <select
-                          value={voiceId}
-                          onChange={(e) => setVoiceId(e.target.value)}
-                          disabled={voicesLoading}
-                          className="w-full px-2 py-1.5 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
-                        >
-                          <option value="">默认</option>
-                          {voices.map((v) => (
-                            <option key={v.id} value={v.id}>
-                              {v.name} ({v.language || v.lang || ""})
-                            </option>
-                          ))}
-                        </select>
+                        <div className="flex gap-1">
+                          <select
+                            value={voiceId}
+                            onChange={(e) => setVoiceId(e.target.value)}
+                            disabled={voicesLoading}
+                            className="flex-1 min-w-0 px-2 py-1.5 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
+                          >
+                            <option value="">默认</option>
+                            {voices.map((v) => (
+                              <option key={v.id} value={v.id}>
+                                {v.name} ({v.language || v.lang || ""})
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={handlePreviewVoice}
+                            disabled={voicesLoading}
+                            title={isPreviewing ? "停止试听" : "试听当前音色"}
+                            className={`shrink-0 w-9 flex items-center justify-center rounded border border-gray-300 dark:border-gray-600 text-blue-500 hover:bg-blue-50 dark:hover:bg-gray-600 disabled:opacity-50 ${
+                              isPreviewing
+                                ? "bg-blue-100 dark:bg-blue-900/40"
+                                : "bg-white dark:bg-gray-700"
+                            }`}
+                          >
+                            {isPreviewing ? (
+                              <Square className="w-3.5 h-3.5" />
+                            ) : (
+                              <Volume2 className="w-4 h-4" />
+                            )}
+                          </button>
+                        </div>
                       </div>
                       <p className="text-[11px] text-gray-400 pt-1 border-t border-gray-100 dark:border-gray-700">
                         仅对当前听书生效，不影响全局默认。

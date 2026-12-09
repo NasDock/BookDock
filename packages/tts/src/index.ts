@@ -40,6 +40,47 @@ export function pickDefaultVoiceId(voices: TTSVoice[]): string {
   return chinese ? chinese.id : voices[0].id;
 }
 
+export const PREVIEW_TEXT = '你好，这是一段语音试听，欢迎使用书仓听书。';
+
+/** 试听指定音色（走新的 /tts/synthesize 接口，不落 bookId，不影响阅读进度）。
+ *  返回 stop 函数，便于连续点击时中断上一段试听。 */
+export async function speakPreview(opts: {
+  provider?: string;
+  voiceId?: string;
+  rate?: number;
+  volume?: number;
+  text?: string;
+  onEnd?: () => void;
+}): Promise<() => void> {
+  const api = getApiClient();
+  const r = await api.synthesizeParagraph({
+    text: opts.text || PREVIEW_TEXT,
+    provider: opts.provider || 'edge',
+    voice: opts.voiceId || DEFAULT_TTS_VOICE_ID,
+    rate: opts.rate ?? 1.0,
+    volume: opts.volume ?? 1.0,
+  });
+  if (!r.success || !r.data) throw new Error(r.error || '试听合成失败');
+
+  const url = r.data.url.startsWith('http')
+    ? r.data.url
+    : `${api.serverBaseURL}${r.data.url}`;
+  const audio = new Audio(url);
+  audio.playbackRate = opts.rate ?? 1.0;
+  audio.volume = opts.volume ?? 1.0;
+  const stop = () => {
+    audio.pause();
+    audio.currentTime = 0;
+  };
+  audio.onended = () => {
+    stop();
+    opts.onEnd?.();
+  };
+  audio.onerror = () => opts.onEnd?.();
+  await audio.play();
+  return stop;
+}
+
 export interface TTSConfig {
   provider?: string;
   voiceId?: string;
@@ -166,7 +207,17 @@ export class TTSManager {
   getState(): TTSState { return this.state; }
   getProgress(): TTSProgress { return this.progress; }
 
-  setConfig(cfg: TTSConfig) { this.cfg = { ...this.cfg, ...cfg }; }
+  setConfig(cfg: TTSConfig) {
+    // 音色/provider 变化时必须丢弃旧音频缓存，否则上一首/下一首会继续
+    // 播放旧音色的音频（缓存以段落 id 为 key，与音色无关）。
+    if (
+      (cfg.voiceId !== undefined && cfg.voiceId !== this.cfg.voiceId) ||
+      (cfg.provider !== undefined && cfg.provider !== this.cfg.provider)
+    ) {
+      this._clearCache();
+    }
+    this.cfg = { ...this.cfg, ...cfg };
+  }
   setProvider(p: string) {
     if (this.cfg.provider !== p) {
       this._clearCache();
