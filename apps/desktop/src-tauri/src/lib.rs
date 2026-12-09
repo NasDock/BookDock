@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::{
@@ -10,6 +10,31 @@ use tauri::{
     AppHandle, Emitter, Listener, Manager, State, WebviewUrl, WebviewWindowBuilder,
 };
 use uuid::Uuid;
+
+// ============================================================================
+// 文件日志（Windows release 版 windows_subsystem="windows" 会隐藏控制台，
+// println!/eprintln! 全部不可见，启动崩溃无从排查，因此落盘到日志文件）
+// ============================================================================
+
+/// 写入启动日志到 %LOCALAPPDATA%/com.bookdock.app/bookdock-startup.log
+/// 日志写入失败时静默忽略，绝不影响主流程。
+fn startup_log(msg: &str) {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let Some(base) = dirs::data_local_dir() else {
+        return;
+    };
+    let dir = base.join("com.bookdock.app");
+    let _ = fs::create_dir_all(&dir);
+    let path = dir.join("bookdock-startup.log");
+
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(file, "[{}] {}", ts, msg);
+    }
+}
 
 // ============================================================================
 // Data Structures
@@ -758,6 +783,13 @@ fn setup_global_shortcuts(app: &AppHandle) -> Result<(), Box<dyn std::error::Err
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     env_logger::init();
+    startup_log("=== app launch begin ===");
+
+    // panic 也落盘，便于定位 Windows 静默退出
+    std::panic::set_hook(Box::new(|info| {
+        let msg = format!("PANIC: {}", info);
+        startup_log(&msg);
+    }));
 
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
@@ -768,6 +800,14 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            startup_log("second instance launched, forwarding to existing window");
+            // 关键：单实例命中时必须把已有主窗口显示出来，否则用户看到的是
+            // "双击后托盘闪一下、桌面没反应、进程随后退出"（旧实例窗口被隐藏）。
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
             // Handle file associations - when app is opened with a file
             if argv.len() > 1 {
                 let file_path = &argv[1];
@@ -812,15 +852,26 @@ pub fn run() {
         ])
         .setup(|app| {
             println!("BookDock desktop app starting...");
+            startup_log("setup: entered");
 
             // Setup system tray
-            if let Err(e) = setup_tray(app.handle()) {
-                eprintln!("Failed to setup tray: {}", e);
+            match setup_tray(app.handle()) {
+                Ok(_) => startup_log("setup: tray ok"),
+                Err(e) => {
+                    let msg = format!("setup: tray FAILED: {}", e);
+                    eprintln!("{}", msg);
+                    startup_log(&msg);
+                }
             }
 
             // Setup global shortcuts
-            if let Err(e) = setup_global_shortcuts(app.handle()) {
-                eprintln!("Failed to setup global shortcuts: {}", e);
+            match setup_global_shortcuts(app.handle()) {
+                Ok(_) => startup_log("setup: shortcuts ok"),
+                Err(e) => {
+                    let msg = format!("setup: shortcuts FAILED: {}", e);
+                    eprintln!("{}", msg);
+                    startup_log(&msg);
+                }
             }
 
             // Initialize app state with default books for demo
@@ -871,7 +922,17 @@ pub fn run() {
                 });
             }
 
+            if let Some(window) = app.get_webview_window("main") {
+                startup_log(&format!(
+                    "setup: main window found, visible={:?}",
+                    window.is_visible()
+                ));
+            } else {
+                startup_log("setup: WARNING main window NOT found");
+            }
+
             println!("BookDock desktop app initialized successfully");
+            startup_log("setup: done, entering event loop");
             Ok(())
         })
         .on_window_event(|_window, _event| {
