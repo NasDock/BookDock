@@ -1,6 +1,6 @@
 {
   "name": "@bookdock/api-client",
-  "version": "0.0.76",
+  "version": "0.0.77",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
