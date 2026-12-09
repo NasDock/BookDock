@@ -857,6 +857,7 @@ export default function ReaderTTS() {
         <div className="lg:w-96 bg-white dark:bg-gray-800 border-b lg:border-b-0 lg:border-r border-gray-200 dark:border-gray-700 flex flex-col shrink-0">
           {/* Sidebar header: back button + chapter title */}
           <div
+            data-tauri-drag-region
             className={`sticky z-20 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 ${
               isWindows ? "top-9" : "top-0"
             }`}

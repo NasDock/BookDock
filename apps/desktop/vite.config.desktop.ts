@@ -1,31 +1,19 @@
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { defineConfig } from 'vite';
-import electron from 'vite-plugin-electron';
-import renderer from 'vite-plugin-electron-renderer';
 import { VitePWA } from 'vite-plugin-pwa';
 
+/**
+ * 桌面端 Vite 配置
+ *
+ * 基座已从 Electron 替换为 Tauri：
+ * - 移除 vite-plugin-electron / vite-plugin-electron-renderer
+ * - 这里只负责构建前端静态资源到 dist/，Tauri 通过 frontendDist 消费
+ * - dev 模式由 `tauri dev` 拉起（beforeDevCommand 调 pnpm dev:desktop）
+ */
 export default defineConfig({
   plugins: [
     react(),
-    electron([
-      {
-        entry: 'electron/main.ts',
-      },
-      {
-        entry: 'electron/preload.ts',
-        vite: {
-          build: {
-            lib: {
-              entry: 'electron/preload.ts',
-              formats: ['es'],
-              fileName: () => 'preload.mjs',
-            },
-          },
-        },
-      },
-    ]),
-    renderer(),
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['logo.png', 'icons/*.png'],
