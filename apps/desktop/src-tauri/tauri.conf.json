@@ -27,6 +27,9 @@
         "center": true,
         "resizable": true,
         "decorations": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 18, "y": 20 },
         "transparent": false,
         "visible": true,
         "focus": true

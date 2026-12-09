@@ -17,8 +17,17 @@ jobs:
         include:
           - os: macos-latest
             platform: mac
+            target: aarch64-apple-darwin
+            arch: arm64
             files: |
-              apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
+              apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+            exts: dmg
+          - os: macos-latest
+            platform: mac
+            target: x86_64-apple-darwin
+            arch: x64
+            files: |
+              apps/desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
             exts: dmg
           - os: windows-latest
             platform: win
@@ -61,10 +70,30 @@ jobs:
           NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
         run: pnpm install --no-frozen-lockfile
 
+      - name: Install Rust target (macOS)
+        if: matrix.platform == 'mac'
+        run: rustup target add ${{ matrix.target }}
+
       - name: Build Desktop App (Tauri)
+        if: matrix.platform != 'mac'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm --filter @bookdock/desktop run tauri:build
+
+      - name: Build Desktop App (Tauri, macOS ${{ matrix.arch }})
+        if: matrix.platform == 'mac'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm --filter @bookdock/desktop exec tauri build --target ${{ matrix.target }}
+
+      - name: Rename macOS dmg with architecture
+        if: matrix.platform == 'mac'
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./apps/desktop/package.json').version")
+          for f in apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg; do
+            mv "$f" "$(dirname "$f")/BookDock-${VERSION}-${{ matrix.arch }}.dmg"
+          done
 
       - name: Upload Release Assets (Draft)
         uses: softprops/action-gh-release@v2
@@ -95,7 +124,7 @@ jobs:
           export AWS_DEFAULT_REGION="${MINIO_REGION}"
           mkdir -p release-upload
           for ext in ${{ matrix.exts }}; do
-            find apps/desktop/src-tauri/target/release/bundle -name "*.$ext" -exec cp {} release-upload/ \; 2>/dev/null || true
+            find apps/desktop/src-tauri/target -path '*/release/bundle/*' -name "*.$ext" -exec cp {} release-upload/ \; 2>/dev/null || true
           done
           aws s3 sync release-upload/ "s3://${MINIO_BUCKET}/bookdock/releases/${{ steps.version.outputs.version }}/" --endpoint-url "${MINIO_ENDPOINT}"
 

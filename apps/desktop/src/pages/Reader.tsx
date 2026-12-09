@@ -727,6 +727,7 @@ function ReaderControls({
         onMouseLeave={onMouseLeaveTop}
       >
         <div
+          data-tauri-drag-region
           className="bg-white/90 dark:bg-gray-800/90 backdrop-blur-sm border-b border-gray-200 dark:border-gray-700"
           style={{
             transform: hidden ? "translateY(-100%)" : "translateY(0)",
