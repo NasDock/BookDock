@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  shrinkResources 只能静态分析 Java/Kotlin 与 manifest 的资源引用，
+  看不到 JS bundle 里通过资源名动态加载的 Metro assets（Ionicons 等矢量图标字体、
+  react-navigation 的图片等）。开启 android.enableShrinkResourcesInReleaseBuilds=true 后，
+  这些 res/raw 资源会被误判为未使用而删除，导致 release 包里所有图标字体丢失、
+  Font.loadAsync 报 ERR_UNABLE_TO_DOWNLOAD_ASSET。
+  这里显式保留所有 res/raw 资源，兼顾瘦身（仍压缩代码与未引用的 drawable/mipmap）与图标正常显示。
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/*" />
