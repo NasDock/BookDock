@@ -17,9 +17,9 @@ import {
   TtsProgressRecord,
 } from "@bookdock/api-client";
 import {
+  getTTSManager,
   pickDefaultVoiceId,
   speakPreview,
-  TTSManager,
   TTSOverrides,
   TTSProgress,
   TTSProvider,
@@ -173,9 +173,8 @@ export default function ReaderTTS() {
   >("custom");
   const [customSleepInput, setCustomSleepInput] = useState("");
 
-  const managerRef = useRef<TTSManager | null>(null);
-  if (!managerRef.current) managerRef.current = new TTSManager();
-  const manager = managerRef.current;
+  // 全局单例：离开页面时播放不中断，mini 播放器可继续控制并跳回本页。
+  const manager = getTTSManager();
 
   const paragraphRefs = useRef<(HTMLParagraphElement | null)[]>([]);
   const bookIdRef = useRef<string | undefined>(undefined);
@@ -195,7 +194,8 @@ export default function ReaderTTS() {
       }
     })();
     return () => {
-      void manager.stop();
+      // 页面卸载只解绑事件，不停止全局播放（mini 播放器接管）。
+      manager.setCallbacks({});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [manager]);
@@ -265,8 +265,18 @@ export default function ReaderTTS() {
           setError(r.error || "加载书籍失败");
           return;
         }
+        // 切换到另一本书时先停掉旧书，避免音频与页面内容错位。
+        const prior = manager.getSnapshot();
+        if (
+          prior.isActive &&
+          prior.context.bookId &&
+          prior.context.bookId !== r.data.id
+        ) {
+          await manager.stop();
+        }
         setBook(r.data);
         bookIdRef.current = r.data.id;
+        manager.setPlaybackContext({ bookId: r.data.id, bookTitle: r.data.title });
 
         const chRes = await apiClient.getChapters(id);
         if (!chRes.success || !chRes.data || chRes.data.length === 0) {
@@ -275,6 +285,46 @@ export default function ReaderTTS() {
         }
         setChapters(chRes.data);
         chaptersRef.current = chRes.data;
+
+        // 从 mini 播放器跳回时，全局播放仍在继续。直接接管现有状态，
+        // 不能走下面的云端进度恢复，否则会用旧进度覆盖正在播放的段落。
+        const snap = manager.getSnapshot();
+        const liveParagraphs = manager.getParagraphs();
+        if (
+          snap.isActive &&
+          snap.context.bookId === id &&
+          liveParagraphs.length > 0
+        ) {
+          const liveCi = snap.context.chapterIndex ?? 0;
+          setChapterIndex(liveCi);
+          chapterIndexRef.current = liveCi;
+          setChapterTitle(
+            snap.context.chapterTitle ||
+              chRes.data.find((c) => c.index === liveCi)?.title ||
+              "",
+          );
+          setParagraphs(liveParagraphs);
+          paragraphsRef.current = liveParagraphs;
+          paragraphRefs.current = new Array(liveParagraphs.length).fill(null);
+          setProgress(snap.progress);
+          setState(snap.state);
+          manager.setCallbacks({
+            onStart: () => setState("playing"),
+            onPause: () => setState("paused"),
+            onResume: () => setState("playing"),
+            onEnd: () => setState("idle"),
+            onError: (e) => {
+              setError(e.message || "朗读失败");
+              setState("error");
+            },
+            onProgress: (p) => setProgress(p),
+            onParagraphChange: (idx) =>
+              setProgress((prev) => ({ ...prev, paragraphIndex: idx })),
+          });
+          setIsLoading(false);
+          return;
+        }
+
         // Chapter index + resume decision:
         //   source=reader → start from the chapter currently being read;
         //                   resume only if it is also the last half-listened chapter.
@@ -428,6 +478,7 @@ export default function ReaderTTS() {
       return;
     }
     setChapterTitle(r.data.title);
+    manager.setPlaybackContext({ chapterIndex: effectiveCi, chapterTitle: r.data.title });
     setParagraphs(r.data.paragraphs);
     paragraphsRef.current = r.data.paragraphs;
     paragraphRefs.current = new Array(r.data.paragraphs.length).fill(null);
@@ -820,7 +871,7 @@ export default function ReaderTTS() {
                     paragraphIndex: progress.paragraphIndex,
                     offsetMs,
                   });
-                  await manager.stop();
+                  // 不停止播放：返回后由全局 mini 播放器继续展示与控制。
                   // Ensure the global last-read pointer is flushed even if
                   // the manager's internal config lacked a bookId.
                   if (book?.id) {

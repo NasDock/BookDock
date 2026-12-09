@@ -47,6 +47,7 @@ import Stats from "./pages/Stats";
 import { useAuthStore, useThemeStore } from "./stores/authStore";
 import { getSavedApiBaseUrl } from "./utils/network";
 
+import MiniPlayer from "./components/MiniPlayer";
 import UpdateModal from "./components/UpdateModal";
 import WindowTitleBar from "./components/WindowTitleBar";
 import { useCheckUpdate } from "./hooks/useCheckUpdate";
@@ -218,6 +219,7 @@ function AppLayout({ children }: { children: React.ReactNode }) {
       <>
         {isWindows && <WindowTitleBar />}
         {children}
+        <MiniPlayer />
       </>
     );
   }
@@ -437,11 +439,12 @@ function AppLayout({ children }: { children: React.ReactNode }) {
         className={
           isReaderPage || isLoginPage
             ? `${isWindows ? "h-[calc(100vh-2.25rem)]" : "h-screen"} flex flex-col`
-            : "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-24 md:pb-8"
+            : "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-24"
         }
       >
         {children}
       </main>
+      <MiniPlayer />
     </div>
   );
 }
