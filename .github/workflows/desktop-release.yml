@@ -15,22 +15,19 @@ jobs:
         include:
           - os: macos-latest
             platform: mac
-            command: build:mac
             files: |
-              apps/desktop/release/*.dmg
+              apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
             exts: dmg
           - os: windows-latest
             platform: win
-            command: build:win
             files: |
-              apps/desktop/release/*.exe
+              apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
             exts: exe
           - os: ubuntu-latest
             platform: linux
-            command: build:linux
             files: |
-              apps/desktop/release/*.AppImage
-              apps/desktop/release/*.deb
+              apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+              apps/desktop/src-tauri/target/release/bundle/deb/*.deb
             exts: AppImage deb
 
     runs-on: ${{ matrix.os }}
@@ -50,15 +47,24 @@ jobs:
           node-version: 22
           cache: "pnpm"
 
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Tauri system dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
       - name: Install dependencies
         env:
           NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
         run: pnpm install --no-frozen-lockfile
 
-      - name: Build Desktop App
+      - name: Build Desktop App (Tauri)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm --filter @bookdock/desktop run ${{ matrix.command }}
+        run: pnpm --filter @bookdock/desktop run tauri:build
 
       - name: Build Changelog
         id: build_changelog
@@ -131,6 +137,6 @@ jobs:
           export AWS_DEFAULT_REGION="${MINIO_REGION}"
           mkdir -p release-upload
           for ext in ${{ matrix.exts }}; do
-            cp apps/desktop/release/*.$ext release-upload/ 2>/dev/null || true
+            find apps/desktop/src-tauri/target/release/bundle -name "*.$ext" -exec cp {} release-upload/ \; 2>/dev/null || true
           done
           aws s3 sync release-upload/ "s3://${MINIO_BUCKET}/bookdock/releases/${{ steps.version.outputs.version }}/" --endpoint-url "${MINIO_ENDPOINT}"

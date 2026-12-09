@@ -2,6 +2,7 @@ import { initApiClient } from '@bookdock/api-client';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { initTauriBridge } from './desktop/tauriBridge';
 import { getSavedApiBaseUrl } from './utils/network';
 
 // Initialize API Client for both Web and Desktop
@@ -10,8 +11,15 @@ initApiClient({
   getAuthToken: () => localStorage.getItem('bookdock_auth_token'),
 });
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
-);
+/**
+ * 初始化 Tauri 兼容桥，必须在 React 渲染前完成：
+ * - App.tsx 在 render 时同步读取 window.electron.platform 判断窗口样式
+ * - 浏览器预览环境会返回 null，前端继续走原有 fallback
+ */
+initTauriBridge().finally(() => {
+  ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>
+  );
+});

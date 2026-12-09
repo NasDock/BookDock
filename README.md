@@ -44,12 +44,14 @@ pnpm --filter @bookdock/server run prisma:push   # 首次建表 / 表结构变�
 | 场景 | 命令 |
 | --- | --- |
 | Web 前端 + 服务端（推荐） | `pnpm dev` |
-| 桌面端 Electron | `pnpm dev:desktop` |
+| 桌面端 Tauri（带原生窗口） | `pnpm --filter @bookdock/desktop run tauri:dev` |
+| 桌面端前端热更新（无原生窗口） | `pnpm dev:desktop` |
 | 仅服务端 | `pnpm --filter @bookdock/server run dev` |
 | 移动端 Expo | `pnpm --filter @bookdock/mobile run start` |
 | 移动端 Android / iOS 真机 | `pnpm --filter @bookdock/mobile run android` / `pnpm --filter @bookdock/mobile run ios` |
 
-> 全量生产构建：`pnpm build`。桌面端单平台构建命令见下方发包章节。
+> 桌面端基座为 Tauri 2（Rust）；`pnpm build` 仅构建前端静态资源，原生安装包用 `tauri:build`。
+> 前端通过 `window.electron` 兼容桥调用 Tauri 命令，业务逻辑无需区分基座。
 
 ## 发包
 
@@ -59,7 +61,7 @@ pnpm --filter @bookdock/server run prisma:push   # 首次建表 / 表结构变�
 
 | 端 | 产物与去向 | 本地等价命令 |
 | --- | --- | --- |
-| Desktop | dmg / exe / AppImage + deb → GitHub Release 草稿 `test-build`、Minio | `pnpm --filter @bookdock/desktop run build:mac` / `build:win` / `build:linux` |
+| Desktop | dmg / exe / AppImage + deb → GitHub Release 草稿 `test-build`、Minio | `pnpm --filter @bookdock/desktop run tauri:build` |
 | Android | `BookDock-{version}-test.apk` → 同上 | `cd apps/mobile/android && ./gradlew assembleRelease` |
 | Server | Docker 镜像 `feat-test` 标签 → ghcr.io / Docker Hub / Harbor | `docker build --target runner -f Dockerfile .` |
 
