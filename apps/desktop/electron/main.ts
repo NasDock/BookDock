@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -110,6 +110,11 @@ app.whenReady().then(() => {
       return new Response('Internal error', { status: 500 });
     }
   });
+
+  // Windows: frame:false 后不再显示 File/Edit/View/Window 菜单栏
+  if (process.platform === 'win32') {
+    Menu.setApplicationMenu(null);
+  }
 
   createWindow();
 

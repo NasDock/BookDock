@@ -14,9 +14,9 @@
     "dev:desktop": "vite --config vite.config.desktop.ts",
     "build": "tsc && vite build",
     "build:desktop": "tsc && vite build --config vite.config.desktop.ts",
-    "build:win": "cross-env VITE_PLATFORM=win tsc && vite build && electron-builder --win --x64",
-    "build:mac": "cross-env VITE_PLATFORM=mac tsc && vite build && electron-builder --mac",
-    "build:linux": "cross-env VITE_PLATFORM=linux tsc && vite build && electron-builder --linux",
+    "build:win": "cross-env VITE_PLATFORM=win tsc && vite build --config vite.config.desktop.ts && electron-builder --win --x64",
+    "build:mac": "cross-env VITE_PLATFORM=mac tsc && vite build --config vite.config.desktop.ts && electron-builder --mac",
+    "build:linux": "cross-env VITE_PLATFORM=linux tsc && vite build --config vite.config.desktop.ts && electron-builder --linux",
     "preview": "vite preview",
     "tauri": "tauri"
   },

@@ -1,191 +1,149 @@
-import { protocol, app, net, BrowserWindow, ipcMain, dialog } from "electron";
-import fs from "fs";
-import path from "path";
-import { fileURLToPath, pathToFileURL } from "url";
-const __filename$1 = fileURLToPath(import.meta.url);
-const __dirname$1 = path.dirname(__filename$1);
-process.env.DIST_ELECTRON = path.join(__dirname$1, "../dist-electron");
-process.env.DIST = path.join(__dirname$1, "../dist");
-process.env.VITE_PUBLIC = process.env.VITE_DEV_SERVER_URL ? path.join(__dirname$1, "../public") : process.env.DIST;
-let win = null;
-const preload = path.join(__dirname$1, "preload.mjs");
-const url = process.env.VITE_DEV_SERVER_URL;
-let books = [];
-let windowStates = {};
-let settings = {
+import { protocol as w, app as d, net as S, Menu as z, BrowserWindow as _, ipcMain as t, dialog as g } from "electron";
+import l from "fs";
+import r from "path";
+import { fileURLToPath as b, pathToFileURL as I } from "url";
+const R = b(import.meta.url), p = r.dirname(R);
+process.env.DIST_ELECTRON = r.join(p, "../dist-electron");
+process.env.DIST = r.join(p, "../dist");
+process.env.VITE_PUBLIC = process.env.VITE_DEV_SERVER_URL ? r.join(p, "../public") : process.env.DIST;
+let o = null;
+const h = r.join(p, "preload.mjs"), u = process.env.VITE_DEV_SERVER_URL;
+let c = [], x = {}, m = {
   theme: "system",
   fontSize: 16,
-  autoPlayTts: false,
+  autoPlayTts: !1,
   ttsRate: 1,
   ttsVolume: 1,
   nasPaths: []
 };
-function createWindow() {
-  console.log("Main process using preload script at:", preload);
-  win = new BrowserWindow({
+function f() {
+  console.log("Main process using preload script at:", h);
+  const i = process.platform === "darwin", e = process.platform === "win32";
+  o = new _({
     width: 1200,
     height: 800,
     minWidth: 800,
     minHeight: 600,
     title: "BookDock - 书仓",
-    icon: path.join(process.env.VITE_PUBLIC, "logo.png"),
+    icon: r.join(process.env.VITE_PUBLIC, "logo.png"),
+    // macOS: 隐藏原生标题栏文字，只保留红黄绿三个系统按钮
+    ...i ? { titleBarStyle: "hiddenInset" } : {},
+    // Windows: 去掉原生边框，改由前端渲染自定义标题栏和窗口按钮
+    ...e ? { frame: !1 } : {},
     webPreferences: {
-      preload,
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: false
+      preload: h,
+      nodeIntegration: !1,
+      contextIsolation: !0,
+      sandbox: !1
     }
-  });
-  if (url) {
-    console.log("Main process loading URL:", url);
-    win.loadURL(url);
-    win.webContents.openDevTools();
-  } else {
-    console.log("Main process loading app://./index.html");
-    win.loadURL("app://./index.html");
-  }
+  }), u ? (console.log("Main process loading URL:", u), o.loadURL(u), o.webContents.openDevTools()) : (console.log("Main process loading app://./index.html"), o.loadURL("app://./index.html"));
+  const n = o, s = () => {
+    n.isDestroyed() || n.webContents.send(
+      "window-maximized-changed",
+      n.isMaximized()
+    );
+  };
+  n.on("maximize", s), n.on("unmaximize", s), n.on("resize", s), n.webContents.on("did-finish-load", s);
 }
-protocol.registerSchemesAsPrivileged([
+w.registerSchemesAsPrivileged([
   {
     scheme: "app",
     privileges: {
-      standard: true,
-      secure: true,
-      supportFetchAPI: true,
-      bypassCSP: false,
-      corsEnabled: true
+      standard: !0,
+      secure: !0,
+      supportFetchAPI: !0,
+      bypassCSP: !1,
+      corsEnabled: !0
     }
   }
 ]);
-app.whenReady().then(() => {
-  protocol.handle("app", (request) => {
+d.whenReady().then(() => {
+  w.handle("app", (i) => {
     try {
-      const url2 = new URL(request.url);
-      let pathname = decodeURIComponent(url2.pathname);
-      if (pathname.startsWith("/")) pathname = pathname.slice(1);
-      const filePath = path.join(process.env.DIST, pathname || "index.html");
-      console.log(`[Main] App Protocol: url=${request.url} -> filePath=${filePath}`);
-      return net.fetch(pathToFileURL(filePath).href);
+      const e = new URL(i.url);
+      let n = decodeURIComponent(e.pathname);
+      n.startsWith("/") && (n = n.slice(1));
+      const s = r.join(process.env.DIST, n || "index.html");
+      return console.log(`[Main] App Protocol: url=${i.url} -> filePath=${s}`), S.fetch(I(s).href);
     } catch (e) {
-      console.error("[Main] App protocol error:", e);
-      return new Response("Internal error", { status: 500 });
+      return console.error("[Main] App protocol error:", e), new Response("Internal error", { status: 500 });
     }
-  });
-  createWindow();
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-    }
+  }), process.platform === "win32" && z.setApplicationMenu(null), f(), d.on("activate", () => {
+    _.getAllWindows().length === 0 && f();
   });
 });
-app.on("window-all-closed", () => {
-  win = null;
-  if (process.platform !== "darwin") {
-    app.quit();
-  }
+d.on("window-all-closed", () => {
+  o = null, process.platform !== "darwin" && d.quit();
 });
-ipcMain.handle("read_directory", async (_, dirPath) => {
+t.handle("read_directory", async (i, e) => {
   try {
-    const entries = fs.readdirSync(dirPath, { withFileTypes: true });
-    return entries.filter((entry) => entry.isDirectory() || /\.(epub|pdf|mobi|txt)$/i.test(entry.name)).map((entry) => ({
-      name: entry.name,
-      path: path.join(dirPath, entry.name),
-      is_dir: entry.isDirectory(),
-      size: entry.isFile() ? fs.statSync(path.join(dirPath, entry.name)).size : 0,
-      modified: fs.statSync(path.join(dirPath, entry.name)).mtime.toISOString()
+    return l.readdirSync(e, { withFileTypes: !0 }).filter((s) => s.isDirectory() || /\.(epub|pdf|mobi|txt)$/i.test(s.name)).map((s) => ({
+      name: s.name,
+      path: r.join(e, s.name),
+      is_dir: s.isDirectory(),
+      size: s.isFile() ? l.statSync(r.join(e, s.name)).size : 0,
+      modified: l.statSync(r.join(e, s.name)).mtime.toISOString()
     }));
-  } catch (error) {
-    throw new Error(error.message);
+  } catch (n) {
+    throw new Error(n.message);
   }
 });
-ipcMain.handle("add_book", async (_, payload) => {
-  const { book } = payload;
-  if (!books.find((b) => b.id === book.id)) {
-    books.push(book);
-  }
-  return { success: true };
+t.handle("add_book", async (i, e) => {
+  const { book: n } = e;
+  return c.find((s) => s.id === n.id) || c.push(n), { success: !0 };
 });
-ipcMain.handle("get_home_directory", () => {
-  return app.getPath("home");
-});
-ipcMain.handle("read_file_text", async (_, filePath) => {
+t.handle("get_home_directory", () => d.getPath("home"));
+t.handle("read_file_text", async (i, e) => {
   try {
-    return fs.readFileSync(filePath, "utf-8");
-  } catch (error) {
-    throw new Error(error.message);
+    return l.readFileSync(e, "utf-8");
+  } catch (n) {
+    throw new Error(n.message);
   }
 });
-ipcMain.handle("open_file_dialog", async () => {
-  const result = await dialog.showOpenDialog({
-    properties: ["openFile"],
-    filters: [
-      { name: "E-books", extensions: ["epub", "pdf", "mobi", "txt"] }
-    ]
-  });
-  return result.filePaths[0] || null;
-});
-ipcMain.handle("open_folder_dialog", async () => {
-  const result = await dialog.showOpenDialog({
-    properties: ["openDirectory"]
-  });
-  return result.filePaths[0] || null;
-});
-ipcMain.handle("load_settings", () => {
-  return settings;
-});
-ipcMain.handle("save_settings", (_, newSettings) => {
-  settings = { ...settings, ...newSettings };
-  return { success: true };
-});
-ipcMain.handle("save_window_state", (_, { label }) => {
-  if (win) {
-    const bounds = win.getBounds();
-    windowStates[label] = {
-      ...bounds,
-      maximized: win.isMaximized()
+t.handle("open_file_dialog", async () => (await g.showOpenDialog({
+  properties: ["openFile"],
+  filters: [
+    { name: "E-books", extensions: ["epub", "pdf", "mobi", "txt"] }
+  ]
+})).filePaths[0] || null);
+t.handle("open_folder_dialog", async () => (await g.showOpenDialog({
+  properties: ["openDirectory"]
+})).filePaths[0] || null);
+t.handle("load_settings", () => m);
+t.handle("save_settings", (i, e) => (m = { ...m, ...e }, { success: !0 }));
+t.handle("save_window_state", (i, { label: e }) => {
+  if (o) {
+    const n = o.getBounds();
+    x[e] = {
+      ...n,
+      maximized: o.isMaximized()
     };
   }
-  return { success: true };
+  return { success: !0 };
 });
-ipcMain.handle("restore_window_state", (_, { label }) => {
-  return windowStates[label] || null;
-});
-ipcMain.handle("open_reader_window", async (_, { bookId, bookTitle }) => {
-  console.log("Open reader for:", bookId, bookTitle);
-  return { success: true };
-});
-ipcMain.handle("minimize_to_tray", () => {
-  if (win) win.hide();
-  return { success: true };
-});
-ipcMain.handle("show_main_window", () => {
-  if (win) win.show();
-  return { success: true };
-});
-ipcMain.handle("import_local_book", async (_, { filePath }) => {
-  const fileName = path.basename(filePath);
-  const book = {
+t.handle("restore_window_state", (i, { label: e }) => x[e] || null);
+t.handle("open_reader_window", async (i, { bookId: e, bookTitle: n }) => (console.log("Open reader for:", e, n), { success: !0 }));
+t.handle("minimize_to_tray", () => (o && o.hide(), { success: !0 }));
+t.handle("show_main_window", () => (o && o.show(), { success: !0 }));
+t.handle("window-minimize", () => (o == null || o.minimize(), { success: !0 }));
+t.handle("window-maximize", () => o ? (o.isMaximized() ? o.unmaximize() : o.maximize(), o.isMaximized()) : !1);
+t.handle("window-close", () => (o == null || o.close(), { success: !0 }));
+t.handle("window-is-maximized", () => (o == null ? void 0 : o.isMaximized()) ?? !1);
+t.handle("import_local_book", async (i, { filePath: e }) => {
+  const n = r.basename(e), s = {
     id: Math.random().toString(36).substring(7),
-    title: fileName.replace(/\.[^/.]+$/, ""),
+    title: n.replace(/\.[^/.]+$/, ""),
     author: "本地书籍",
     cover: null,
-    path: filePath,
-    format: path.extname(filePath).slice(1).toLowerCase(),
-    fileSize: fs.statSync(filePath).size,
+    path: e,
+    format: r.extname(e).slice(1).toLowerCase(),
+    fileSize: l.statSync(e).size,
     lastRead: (/* @__PURE__ */ new Date()).toISOString(),
     progress: 0
   };
-  if (!books.find((b) => b.path === filePath)) {
-    books.push(book);
-  }
-  return book;
+  return c.find((a) => a.path === e) || c.push(s), s;
 });
-ipcMain.handle("update_reading_progress", async (_, { bookId, progress, currentPage }) => {
-  const book = books.find((b) => b.id === bookId);
-  if (book) {
-    book.progress = progress;
-    if (currentPage !== void 0) book.currentPage = currentPage;
-    book.lastRead = (/* @__PURE__ */ new Date()).toISOString();
-  }
-  return { success: true };
+t.handle("update_reading_progress", async (i, { bookId: e, progress: n, currentPage: s }) => {
+  const a = c.find((y) => y.id === e);
+  return a && (a.progress = n, s !== void 0 && (a.currentPage = s), a.lastRead = (/* @__PURE__ */ new Date()).toISOString()), { success: !0 };
 });
