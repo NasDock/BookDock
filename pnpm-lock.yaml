@@ -5,6 +5,9 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
+  '@expo/cli@0.22.28':
+    hash: ef3a0463643c40d1f7ff04e27c74c7f570e81f103a072faa73ccdf91afffc62a
+    path: patches/@expo__cli@0.22.28.patch
   expo-modules-core:
     hash: 0ea2d91d19a1349032be21b04bafcb08c333f548f7a400355bd09ae914820255
     path: patches/expo-modules-core.patch
@@ -8660,7 +8663,7 @@ snapshots:
     dependencies:
       uuid: 8.3.2
 
-  '@expo/cli@0.22.28(encoding@0.1.13)':
+  '@expo/cli@0.22.28(patch_hash=ef3a0463643c40d1f7ff04e27c74c7f570e81f103a072faa73ccdf91afffc62a)(encoding@0.1.13)':
     dependencies:
       '@0no-co/graphql.web': 1.2.0
       '@babel/runtime': 7.29.2
@@ -12185,7 +12188,7 @@ snapshots:
   expo@52.0.49(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(@expo/metro-runtime@4.0.1(react-native@0.76.9(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(@types/react@18.3.28)(encoding@0.1.13)(react@18.3.1)))(encoding@0.1.13)(react-native-webview@13.12.5(react-native@0.76.9(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(@types/react@18.3.28)(encoding@0.1.13)(react@18.3.1))(react@18.3.1))(react-native@0.76.9(@babel/core@7.29.0)(@babel/preset-env@7.29.2(@babel/core@7.29.0))(@types/react@18.3.28)(encoding@0.1.13)(react@18.3.1))(react@18.3.1):
     dependencies:
       '@babel/runtime': 7.29.2
-      '@expo/cli': 0.22.28(encoding@0.1.13)
+      '@expo/cli': 0.22.28(patch_hash=ef3a0463643c40d1f7ff04e27c74c7f570e81f103a072faa73ccdf91afffc62a)(encoding@0.1.13)
       '@expo/config': 10.0.11
       '@expo/config-plugins': 9.0.17
       '@expo/fingerprint': 0.11.11

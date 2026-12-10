@@ -29,6 +29,13 @@ import {
     PaginatedBooksDto,
     UpdateBookDto,
 } from './dto/books.dto';
+import {
+    ParsedTxtChapter,
+    TXT_PARSER_VERSION,
+    parseTxtChapterLines,
+    sliceChapterBody,
+    splitTxtLines,
+} from './parsers/txt-chapter-parser';
 
 export interface BookParagraph {
   id: string;
@@ -53,6 +60,20 @@ export class BooksService implements OnModuleInit {
   private readonly nasEbookPaths: string[];
   private readonly primaryEbookPath: string;
   private readonly apiBaseUrl: string;
+
+  /**
+   * TXT 解析结果缓存（LRU，key 含文件 size/mtime 与解析器版本）。
+   * 旧实现每次请求都重读整本书 + 全量逐行正则：翻 300 章就要解析 300 次，
+   * 目录/正文/听书段落三处还会各自解析一遍，既慢又容易不一致。
+   *
+   * 只压 8 本：一本 5MB 的 TXT 在 V8 里约 5~10MB 常驻，再大就不划算
+   * （NAS 场景通常一次只读一两本，听书场景最多两三本来回切）。
+   */
+  private readonly txtCache = new Map<
+    string,
+    { lines: string[]; chapters: ParsedTxtChapter[] }
+  >();
+  private static readonly TXT_CACHE_MAX_ENTRIES = 8;
 
   constructor(
     @Inject(PRISMA_CLIENT) private readonly prisma: PrismaClient,
@@ -403,56 +424,52 @@ export class BooksService implements OnModuleInit {
     return iconv.decode(buffer, 'gbk');
   }
 
-  private async parseTxtChapters(filePath: string): Promise<{ title: string; startLine: number }[]> {
+  /**
+   * 读取 + 解析 TXT，带 LRU 缓存。
+   *
+   * 缓存 key 包含 size / mtime / 解析器版本：文件被替换、或解析算法升级
+   * （TXT_PARSER_VERSION 递增）都会自动失效，不需要手动清缓存。
+   */
+  private async loadTxtDocument(
+    filePath: string,
+  ): Promise<{ lines: string[]; chapters: ParsedTxtChapter[] }> {
     const fullPath = this.resolveEbookPath(filePath);
-    if (!existsSync(fullPath)) return [];
-
-    const text = await this.readTextFile(fullPath);
-    const lines = text.split(/\r?\n/);
-
-    // Patterns for chapter detection (Chinese novels)
-    const chapterPatterns = [
-      // Front/back matter as a standalone short line. Matches bare "序" / "前言"
-      // and titled variants like "金庸作品集“三联版”序". Rejects lines with
-      // sentence punctuation so a prose sentence ending in e.g. "…的序。" won't match.
-      /^\s*[^\s。，！？、；：,.!?;:]{0,15}(序[言章]?|前言|引子|楔子|后记|跋|尾声|终章)\s*$/,
-      /^\s*第[一二三四五六七八九十百千万零\d]+[章回节卷部集]\s*.*/,
-      /^\s*第\d+[章回节卷部集]\s*.*/,
-      // Bare Chinese-numeral chapter title, e.g. "二十二 群雄归心约三章" (no "第…回").
-      // Requires the numeral be followed by a separator (space) and a title,
-      // so prose like "二十二岁他离开了家乡" won't match.
-      /^\s*[一二三四五六七八九十]{1,3}\s+\S.{0,25}$/,
-      /^\s*[\d零一二三四五六七八九十百千万]+\s*[、.．]\s*.*/,
-      /^\s*附录[一二三四五六七八九十]?\s*$/i,
-    ];
-
-    const raw: { title: string; startLine: number }[] = [];
-    lines.forEach((line, index) => {
-      for (const pattern of chapterPatterns) {
-        if (pattern.test(line)) {
-          raw.push({ title: line.trim(), startLine: index });
-          break;
-        }
-      }
-    });
-
-    // Drop chapters whose body (until the next chapter / EOF) is empty.
-    // This removes stray title-only lines and duplicate/blank headers.
-    const chapters = raw.filter((chapter, i) => {
-      const endLine = i + 1 < raw.length ? raw[i + 1].startLine : lines.length;
-      const body = lines.slice(chapter.startLine + 1, endLine).join('\n').trim();
-      return body.length > 0;
-    });
-
-    // If no chapters found, treat whole file as one chapter
-    if (chapters.length === 0) {
-      chapters.push({ title: '正文', startLine: 0 });
+    if (!existsSync(fullPath)) {
+      throw new NotFoundException('TXT file not found');
     }
 
+    const fileStat = await stat(fullPath);
+    const cacheKey = `${filePath}|${fileStat.size}|${fileStat.mtimeMs}|${TXT_PARSER_VERSION}`;
+
+    const cached = this.txtCache.get(cacheKey);
+    if (cached) {
+      // 命中后移到队尾，维持 LRU 顺序
+      this.txtCache.delete(cacheKey);
+      this.txtCache.set(cacheKey, cached);
+      return cached;
+    }
+
+    const text = await this.readTextFile(fullPath);
+    const lines = splitTxtLines(text);
+    const chapters = parseTxtChapterLines(lines);
+
+    this.txtCache.set(cacheKey, { lines, chapters });
+    if (this.txtCache.size > BooksService.TXT_CACHE_MAX_ENTRIES) {
+      const oldest = this.txtCache.keys().next().value;
+      if (oldest !== undefined) this.txtCache.delete(oldest);
+    }
+
+    return { lines, chapters };
+  }
+
+  private async parseTxtChapters(filePath: string): Promise<ParsedTxtChapter[]> {
+    const { chapters } = await this.loadTxtDocument(filePath);
     return chapters;
   }
 
-  async getChapters(id: string): Promise<{ title: string; index: number }[]> {
+  async getChapters(
+    id: string,
+  ): Promise<{ title: string; index: number; level?: number; anchor?: string }[]> {
     const book = await this.prisma.book.findUnique({
       where: { id, isDeleted: false },
     });
@@ -460,7 +477,14 @@ export class BooksService implements OnModuleInit {
 
     if (book.format === 'txt') {
       const chapters = await this.parseTxtChapters(book.filePath);
-      return chapters.map((c, i) => ({ title: c.title, index: i }));
+      // level/anchor 是新增的可选字段：老客户端忽略即可，
+      // 新客户端用它区分「卷/章」并做稳定的进度定位。
+      return chapters.map((c, i) => ({
+        title: c.title,
+        index: i,
+        level: c.level,
+        anchor: c.anchor,
+      }));
     }
 
     if (book.format === 'epub') {
@@ -499,21 +523,14 @@ export class BooksService implements OnModuleInit {
   }
 
   private async getTxtChapterContent(filePath: string, chapterIndex: number): Promise<{ title: string; content: string }> {
-    const chapters = await this.parseTxtChapters(filePath);
+    const { lines, chapters } = await this.loadTxtDocument(filePath);
     if (chapterIndex < 0 || chapterIndex >= chapters.length) {
       throw new NotFoundException('Chapter not found');
     }
 
-    const fullPath = this.resolveEbookPath(filePath);
-    const text = await this.readTextFile(fullPath);
-    const lines = text.split(/\r?\n/);
-
-    const startLine = chapters[chapterIndex].startLine;
-    const endLine = chapterIndex + 1 < chapters.length
-      ? chapters[chapterIndex + 1].startLine
-      : lines.length;
-
-    const contentLines = lines.slice(startLine + 1, endLine); // skip chapter title line
+    // contentStartLine / 标题行剔除逻辑都收敛在 sliceChapterBody 里：
+    // 首章可能带前导内容，且每章末尾不能把下一章的标题当正文。
+    const contentLines = sliceChapterBody(chapters, chapterIndex, lines);
     const content = contentLines.join('\n').trim();
 
     return {
@@ -663,17 +680,11 @@ export class BooksService implements OnModuleInit {
     filePath: string,
     chapterIndex: number,
   ): Promise<{ title: string; paragraphs: BookParagraph[] }> {
-    const chapters = await this.parseTxtChapters(filePath);
+    const { lines, chapters } = await this.loadTxtDocument(filePath);
     if (chapterIndex < 0 || chapterIndex >= chapters.length) {
       throw new NotFoundException('Chapter not found');
     }
-    const fullPath = this.resolveEbookPath(filePath);
-    const text = await this.readTextFile(fullPath);
-    const lines = text.split(/\r?\n/);
-    const startLine = chapters[chapterIndex].startLine;
-    const endLine =
-      chapterIndex + 1 < chapters.length ? chapters[chapterIndex + 1].startLine : lines.length;
-    const contentLines = lines.slice(startLine + 1, endLine);
+    const contentLines = sliceChapterBody(chapters, chapterIndex, lines);
     const body = contentLines.join('\n').trim();
     const blocks = body
       .split(/\n\s*\n+/)

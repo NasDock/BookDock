@@ -45,12 +45,29 @@ target 'BookDock' do
   )
 
   post_install do |installer|
+    # 为 AlipaySDK 生成模拟器 stub（原厂 SDK 无 arm64-simulator 切片，iOS 27 模拟器仅 arm64）
+    stub_script = File.join(__dir__, 'scripts/ensure-alipay-simulator-slice.sh')
+    system('bash', stub_script) || raise('[alipay-sim-stub] stub 生成失败')
+
     react_native_post_install(
       installer,
       config[:reactNativePath],
       :mac_catalyst_enabled => false,
       :ccache_enabled => podfile_properties['apple.ccacheEnabled'] == 'true',
     )
+
+    # 模拟器构建优先链接 AlipaySDK stub（真机仍链接原厂框架）；
+    # 同时移除旧的 EXCLUDED_ARCHS=arm64 规避方案（iOS 27 模拟器仅支持 arm64，旧方案彻底失效）
+    app_project = installer.aggregate_targets.first.user_project
+    app_project.targets.each do |target|
+      next unless target.name == 'BookDock'
+      target.build_configurations.each do |config|
+        config.build_settings.delete('EXCLUDED_ARCHS[sdk=iphonesimulator*]')
+        config.build_settings['FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]'] =
+          '"${PODS_ROOT}/../scripts/AlipaySDK-Simulator" $(inherited)'
+      end
+    end
+    app_project.save
 
     installer.pods_project.targets.each do |target|
       target.build_configurations.each do |config|
@@ -61,9 +78,9 @@ target 'BookDock' do
           config.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++17'
         end
         
-        # 修复 iOS 部署目标警告
-        if config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'].to_f < 12.0
-          config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '12.0'
+        # 修复 iOS 部署目标：Xcode 27 只支持 15.0 及以上
+        if config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'].to_f < 15.0
+          config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
         end
 
         # 瘦身：强制关闭 Bitcode（Apple 已弃用，启用会拖慢构建并增加中间产物体积）

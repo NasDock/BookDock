@@ -5,6 +5,11 @@
 
 const DB_NAME = 'BookDockCache';
 const DB_VERSION = 1;
+/**
+ * 章节缓存结构版本。服务端章节解析算法变更（TXT_PARSER_VERSION 递增）或
+ * 缓存结构变动时递增，旧缓存会被视为未命中，避免用户一直看到错误目录。
+ */
+const CACHE_SCHEMA_VERSION = 2;
 const STORE_FILES = 'files';      // { bookId -> Blob }
 const STORE_CHAPTERS = 'chapters'; // { bookId -> Array<{title, index}> }
 const STORE_CONTENT = 'content';   // { `${bookId}:${chapterIndex}` -> string }
@@ -89,6 +94,11 @@ export async function getCachedChapters(bookId: string): Promise<Array<{ title: 
     return new Promise((resolve, reject) => {
       req.onsuccess = () => {
         const result = req.result;
+        // 版本不符（服务端解析算法升级过）→ 当作没缓存，强制走一次全量拉取
+        if (result?.version !== CACHE_SCHEMA_VERSION) {
+          resolve(null);
+          return;
+        }
         resolve(result?.chapters || null);
       };
       req.onerror = () => reject(req.error);
@@ -101,7 +111,7 @@ export async function getCachedChapters(bookId: string): Promise<Array<{ title: 
 export async function setCachedChapters(bookId: string, chapters: Array<{ title: string; index: number }>): Promise<void> {
   try {
     const store = await getStore(STORE_CHAPTERS, 'readwrite');
-    const req = store.put({ bookId, chapters, cachedAt: Date.now() });
+    const req = store.put({ bookId, chapters, version: CACHE_SCHEMA_VERSION, cachedAt: Date.now() });
     return new Promise((resolve, reject) => {
       req.onsuccess = () => resolve();
       req.onerror = () => reject(req.error);

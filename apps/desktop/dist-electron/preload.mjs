@@ -1,25 +1,27 @@
-import { contextBridge as t, ipcRenderer as i } from "electron";
+import { contextBridge, ipcRenderer } from "electron";
 console.log("Preload script loading...");
-t.exposeInMainWorld("electron", {
+contextBridge.exposeInMainWorld("electron", {
   // IPC methods
-  invoke: (e, ...o) => i.invoke(e, ...o),
+  invoke: (channel, ...args) => ipcRenderer.invoke(channel, ...args),
   // Custom listeners
-  on: (e, o) => {
-    const n = (r, ...m) => o(...m);
-    return i.on(e, n), () => i.removeListener(e, n);
+  on: (channel, callback) => {
+    const subscription = (_event, ...args) => callback(...args);
+    ipcRenderer.on(channel, subscription);
+    return () => ipcRenderer.removeListener(channel, subscription);
   },
   // Metadata or Env
-  isElectron: !0,
+  isElectron: true,
   platform: process.platform,
   // 自定义标题栏窗口控制（Windows）
   windowControls: {
-    minimize: () => i.invoke("window-minimize"),
-    maximize: () => i.invoke("window-maximize"),
-    close: () => i.invoke("window-close"),
-    isMaximized: () => i.invoke("window-is-maximized"),
-    onMaximizedChange: (e) => {
-      const o = (n, r) => e(r);
-      return i.on("window-maximized-changed", o), () => i.removeListener("window-maximized-changed", o);
+    minimize: () => ipcRenderer.invoke("window-minimize"),
+    maximize: () => ipcRenderer.invoke("window-maximize"),
+    close: () => ipcRenderer.invoke("window-close"),
+    isMaximized: () => ipcRenderer.invoke("window-is-maximized"),
+    onMaximizedChange: (callback) => {
+      const subscription = (_event, maximized) => callback(maximized);
+      ipcRenderer.on("window-maximized-changed", subscription);
+      return () => ipcRenderer.removeListener("window-maximized-changed", subscription);
     }
   }
 });

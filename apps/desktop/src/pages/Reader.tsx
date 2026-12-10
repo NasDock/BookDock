@@ -1087,8 +1087,22 @@ export default function Reader() {
           apiClient
             .getChapters(id)
             .then((res) => {
-              if (res.success && res.data && res.data.length > 0) {
-                setCachedChapters(id, res.data);
+              if (!res.success || !res.data || res.data.length === 0) return;
+              const fresh = res.data;
+              const changed =
+                fresh.length !== cachedChapters.length ||
+                fresh.some((c, i) => c.title !== cachedChapters[i]?.title);
+              setCachedChapters(id, fresh);
+              if (!changed) return;
+              // 目录变了（服务端解析算法升级 / 文件被替换）：本次会话直接切到新目录，
+              // 并按标题把阅读进度迁到对应章节，避免索引漂移后跳到别的章、翻不到正文。
+              const prevTitle = cachedChapters[savedChapter]?.title;
+              const newIndex = prevTitle
+                ? fresh.findIndex((c) => c.title === prevTitle)
+                : -1;
+              setChapters(fresh);
+              if (newIndex >= 0 && newIndex !== savedChapter) {
+                setCurrentChapter(newIndex);
               }
             })
             .catch(() => {
