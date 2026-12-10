@@ -244,6 +244,7 @@ function AppLayout({ children }: { children: React.ReactNode }) {
         <>
           {/* Desktop Header */}
           <header
+            data-tauri-drag-region
             className={`hidden md:block sticky z-50 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 shadow-sm ${
               isWindows ? "top-9" : "top-0"
             }`}
