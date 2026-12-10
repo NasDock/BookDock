@@ -43,15 +43,15 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
 
       - name: Install Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: "pnpm"
@@ -97,7 +97,7 @@ jobs:
 
       - name: Build Changelog
         id: build_changelog
-        uses: mikepenz/release-changelog-builder-action@v5
+        uses: mikepenz/release-changelog-builder-action@v6
         if: matrix.platform == 'mac' && startsWith(github.ref, 'refs/tags/')
         with:
           configurationJson: |
@@ -129,7 +129,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload Release Assets (Mac)
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         if: matrix.platform == 'mac' && startsWith(github.ref, 'refs/tags/')
         with:
           files: ${{ matrix.files }}
@@ -139,7 +139,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload Release Assets (Win/Linux)
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         if: matrix.platform != 'mac' && startsWith(github.ref, 'refs/tags/')
         with:
           files: ${{ matrix.files }}
