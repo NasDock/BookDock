@@ -319,6 +319,35 @@ GET /api/books/:id
 
 ---
 
+### 获取章节目录
+
+```
+GET /api/books/:id/chapters
+```
+
+```json
+{
+  "code": 0,
+  "data": [
+    { "title": "第一章 风起", "index": 0, "level": 1, "anchor": "9f1c3ab7d8e20415" },
+    { "title": "第二章 云涌", "index": 1, "level": 1, "anchor": "1b7d0c62a4f39e58" }
+  ]
+}
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `title` | string | 章节标题（已归一化：去掉「正文」前缀与外层括号） |
+| `index` | number | 章节序号，用于 `GET /api/books/:id/content?chapter=N` |
+| `level` | number | 仅 TXT 返回：`0` = 卷/部/集（有卷简介时出现），`1` = 章/节 |
+| `anchor` | string | 仅 TXT 返回：由「标题 + 正文头部」哈希得到的稳定锚点，重新解析后仍可定位同一章 |
+
+> `level` / `anchor` 为可选字段，老客户端忽略即可。TXT 的章节由服务端解析
+> （算法版本 `TXT_PARSER_VERSION`），需求变更导致索引可能变化时客户端应按 `anchor`
+> 或标题重新定位阅读进度，不能只信 `index`。
+
+---
+
 ### 上传书籍
 
 ```
