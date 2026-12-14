@@ -13,6 +13,27 @@ export const getLocalVersion = () => {
 };
 
 /**
+ * iOS 应用商店页面。
+ * 当前 iOS 端未单独上架，先用 App Store 搜索页兜底；
+ * 若之后拿到正式 App ID，把这里换成 https://apps.apple.com/cn/app/id<APP_ID> 即可。
+ */
+export const IOS_STORE_URL = 'https://apps.apple.com/cn/search?term=BookDock';
+
+/**
+ * 打开应用商店页面（iOS）。
+ * 返回 true 表示已成功调起（系统会自动跳到 App Store App）。
+ */
+export const openStorePage = async (): Promise<boolean> => {
+  try {
+    await Linking.openURL(IOS_STORE_URL);
+    return true;
+  } catch (e) {
+    console.warn('打开应用商店失败:', e);
+    return false;
+  }
+};
+
+/**
  * 2. 版本比对算法
  * 返回 1: remote > local (需要更新)
  * 返回 0: 相等

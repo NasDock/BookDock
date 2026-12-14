@@ -37,9 +37,6 @@ import { getCoverImageUrl } from "../services/api";
 import { useAuthStore, useLibraryStore, useThemeStore } from "../stores";
 import { borderRadius, fontSizes, getTheme, spacing } from "../utils/theme";
 
-import { UpdateModal } from "../components/UpdateModal";
-import { useCheckUpdate } from "../hooks/useCheckUpdate";
-
 function getBookGradient(title: string): string[] {
   const gradients = [
     ["#3B82F6", "#6366F1"],
@@ -112,18 +109,6 @@ export function ProfileScreen() {
     fetchSummary();
   }, []);
 
-  const {
-    checkUpdate,
-    progress,
-    isUpdating,
-    updateInfo,
-    startUpdate,
-    ignoreUpdate,
-    cancelUpdate,
-  } = useCheckUpdate();
-
-  const [isUpdateModalVisible, setIsUpdateModalVisible] = useState(false);
-
   const styles = useMemo(() => createStyles(theme), [theme]);
 
   const fetchData = useCallback(async () => {
@@ -149,16 +134,6 @@ export function ProfileScreen() {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
-
-  useEffect(() => {
-    checkUpdate();
-  }, []);
-
-  useEffect(() => {
-    if (updateInfo) {
-      setIsUpdateModalVisible(true);
-    }
-  }, [updateInfo]);
 
   const inProgressBooks = useMemo(
     () =>
@@ -272,7 +247,7 @@ export function ProfileScreen() {
         </View>
       ),
     });
-  }, [navigation, theme, progress]);
+  }, [navigation, theme]);
 
   const tabs: { key: TabKey; label: string }[] = [
     { key: "collections", label: "书单" },
@@ -825,23 +800,6 @@ export function ProfileScreen() {
           </Pressable>
         )}
       </Modal>
-
-      <UpdateModal
-        visible={isUpdateModalVisible}
-        progress={progress}
-        isUpdating={isUpdating}
-        updateInfo={updateInfo}
-        onBackground={() => setIsUpdateModalVisible(false)}
-        onUpdate={startUpdate}
-        onIgnore={() => {
-          ignoreUpdate();
-          setIsUpdateModalVisible(false);
-        }}
-        onCancel={() => {
-          cancelUpdate();
-          setIsUpdateModalVisible(false);
-        }}
-      />
 
     </View>
   );

@@ -1,87 +1,85 @@
 import React from 'react';
-import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { UpdateInfo } from '../hooks/useCheckUpdate';
 import { useThemeColors } from '../utils/theme';
 
 interface UpdateModalProps {
   visible: boolean;
-  progress: number;
   isUpdating: boolean;
   updateInfo: UpdateInfo | null;
   onUpdate: () => void;
-  onIgnore: () => void;
-  onCancel: () => void;
-  onBackground: () => void;
+  onClose: () => void;
 }
 
-export const UpdateModal = ({ 
-  visible, 
-  progress, 
+/**
+ * 更新弹窗：只由首页标题栏的更新按钮触发，不再自动弹出。
+ * - Android: 立即更新（系统下载管理器）
+ * - iOS: 仅提示，按钮为「前往 App Store」
+ */
+export const UpdateModal = ({
+  visible,
   isUpdating,
   updateInfo,
   onUpdate,
-  onIgnore,
-  onCancel,
-  onBackground 
+  onClose,
 }: UpdateModalProps) => {
-  const isDownloading = isUpdating || progress > 0;
-  const hasStartedDownload = progress > 0 && progress < 1;
-
   const colors = useThemeColors('light');
+
+  const isIOS = Platform.OS === 'ios';
+  const canInstallInApp = updateInfo?.canInstallInApp ?? false;
+  const actionLabel = canInstallInApp ? (isUpdating ? '准备中...' : '立即更新') : '前往 App Store';
+  const hint = isIOS
+    ? 'iOS 版本请在 App Store 更新，点击下方按钮前往。'
+    : canInstallInApp
+      ? ''
+      : '当前平台请在应用商店更新。';
 
   return (
     <Modal
       visible={visible}
       transparent
       animationType="fade"
-      onRequestClose={isDownloading ? onBackground : onCancel}
+      onRequestClose={onClose}
       supportedOrientations={['portrait', 'landscape', 'landscape-left', 'landscape-right']}
     >
       <View style={styles.backdropCenter}>
         <View style={[styles.card, { backgroundColor: colors.surface }]}>
-          {hasStartedDownload ? (
+          {updateInfo ? (
             <>
               <Text style={[styles.title, { color: colors.text }]}>
-                下载已启动
+                发现新版本 {updateInfo.version}
               </Text>
-              
-              <Text style={[styles.descText, { color: colors.textSecondary }]}>
-                更新正在系统下载管理器中下载，完成后请在通知栏中点击安装。
-              </Text>
-              
-              <TouchableOpacity 
-                style={[styles.okBtn, { backgroundColor: colors.primary }]} 
-                onPress={onBackground}
-              >
-                <Text style={[styles.okBtnText, { color: '#fff' }]}>知道了</Text>
-              </TouchableOpacity>
-            </>
-          ) : updateInfo ? (
-            <>
-               <Text style={[styles.title, { color: colors.text }]}>发现新版本 {updateInfo.version}</Text>
-                <ScrollView style={styles.scrollView}>
-                  <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
-                    {updateInfo.body}
+
+              {hint ? (
+                <Text style={[styles.descText, { color: colors.textSecondary }]}>{hint}</Text>
+              ) : null}
+
+              <ScrollView style={styles.scrollView}>
+                <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
+                  {updateInfo.body}
+                </Text>
+              </ScrollView>
+
+              <View style={styles.buttonContainer}>
+                <TouchableOpacity
+                  style={[styles.ignoreBtn, { backgroundColor: colors.background }]}
+                  onPress={onClose}
+                >
+                  <Text style={[styles.ignoreBtnText, { color: colors.text }]}>稍后</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.updateBtn,
+                    { backgroundColor: colors.primary, opacity: isUpdating ? 0.7 : 1 },
+                  ]}
+                  onPress={onUpdate}
+                  disabled={isUpdating}
+                >
+                  <Text style={[styles.updateBtnText, { color: colors.background }]}>
+                    {actionLabel}
                   </Text>
-                </ScrollView>
-               
-               <View style={styles.buttonContainer}>
-                 <TouchableOpacity style={[styles.ignoreBtn, { backgroundColor: colors.background }]} onPress={onIgnore}>
-                   <Text style={[styles.ignoreBtnText, { color: colors.text }]}>忽略此版本</Text>
-                 </TouchableOpacity>
-                 <TouchableOpacity
-                   style={[
-                     styles.updateBtn,
-                     { backgroundColor: colors.primary, opacity: isUpdating ? 0.7 : 1 },
-                   ]}
-                   onPress={onUpdate}
-                   disabled={isUpdating}
-                 >
-                   <Text style={[styles.updateBtnText, { color: colors.background }]}>
-                     {isUpdating ? '准备中...' : '立即更新'}
-                   </Text>
-                 </TouchableOpacity>
-               </View>
+                </TouchableOpacity>
+              </View>
             </>
           ) : null}
         </View>
@@ -116,18 +114,14 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   descText: {
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 19,
     textAlign: 'center',
-    marginBottom: 20,
+    marginBottom: 16,
   },
   scrollView: {
     width: '100%',
     marginBottom: 20,
-  },
-  content: {
-    fontSize: 14,
-    lineHeight: 20,
   },
   buttonContainer: {
     flexDirection: 'row',
@@ -154,16 +148,6 @@ const styles = StyleSheet.create({
   },
   updateBtnText: {
     color: 'white',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  okBtn: {
-    width: '100%',
-    paddingVertical: 12,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  okBtnText: {
     fontSize: 14,
     fontWeight: '600',
   },

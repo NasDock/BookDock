@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import pkg from '../../package.json';
 import { isWeb } from '../utils/platform';
 
@@ -12,76 +12,108 @@ export interface UpdateInfo {
   assets: any[];
 }
 
+/**
+ * 静默检查更新：
+ * - checkUpdate() 只做检测并写入 updateInfo，绝不自动弹窗；
+ * - 由调用方（首页标题栏的更新按钮）在用户点击时调用 openUpdate() 打开弹窗。
+ */
 export const useCheckUpdate = () => {
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [modalVisible, setModalVisible] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const checkUpdate = async (manual = false) => {
+  const checkUpdate = useCallback(async (manual = false) => {
     setLoading(true);
     try {
-      const res = await fetch(`https://api.github.com/repos/${GITHUB_USER}/${GITHUB_REPO}/releases/latest`);
+      const res = await fetch(
+        `https://api.github.com/repos/${GITHUB_USER}/${GITHUB_REPO}/releases/latest`,
+      );
       const data = await res.json();
       const remoteVersion = data.tag_name?.replace(/^v/, '');
       const localVersion = pkg.version;
 
-      if (remoteVersion && compareVersions(remoteVersion, localVersion) > 0) {
-        if (isWeb()) {
-          setUpdateInfo({
-            version: remoteVersion,
-            body: data.body,
-            downloadUrl: "",
-            assets: data.assets || []
-          });
-          return;
+      if (!remoteVersion || compareVersions(remoteVersion, localVersion) <= 0) {
+        // 已经是最新版本：清掉提示，避免旧信息残留在按钮上
+        setUpdateInfo(null);
+        if (manual) {
+          console.log(`当前已是最新版本 ${localVersion}`);
         }
+        return;
+      }
 
-        // Find asset based on platform
-        const platform = getPlatform();
-        let asset = null;
-        if (data.assets && Array.isArray(data.assets)) {
-          if (platform === 'win') {
-             // Prefer setup exe, exclude blockmap
-             asset = data.assets.find((a: any) => a.name.endsWith('.exe') && !a.name.includes('blockmap'));
-          } else if (platform === 'mac') {
-             // Prefer dmg
-             asset = data.assets.find((a: any) => a.name.endsWith('.dmg'));
-             if (!asset) asset = data.assets.find((a: any) => a.name.endsWith('.zip') && !a.name.includes('source'));
-          } else if (platform === 'linux') {
-             asset = data.assets.find((a: any) => a.name.endsWith('.AppImage'));
-             if (!asset) asset = data.assets.find((a: any) => a.name.endsWith('.deb'));
-          }
-        }
-
-        if (!asset) {
-          console.log(`No matching asset found for platform ${platform} in version ${remoteVersion}`);
-          return;
-        }
-
-        const downloadUrl = asset.browser_download_url;
-
+      if (isWeb()) {
         setUpdateInfo({
           version: remoteVersion,
           body: data.body,
-          downloadUrl: downloadUrl,
-          assets: data.assets
+          downloadUrl: '',
+          assets: data.assets || [],
         });
-      } else {
-         if(manual) {
-             // We can return a status or let the caller handle 'no update' logic if needed
-         }
+        return;
       }
+
+      // Find asset based on platform
+      const platform = getPlatform();
+      let asset = null;
+      if (data.assets && Array.isArray(data.assets)) {
+        if (platform === 'win') {
+          // Prefer setup exe, exclude blockmap
+          asset = data.assets.find(
+            (a: any) => a.name.endsWith('.exe') && !a.name.includes('blockmap'),
+          );
+        } else if (platform === 'mac') {
+          // Prefer dmg
+          asset = data.assets.find((a: any) => a.name.endsWith('.dmg'));
+          if (!asset) {
+            asset = data.assets.find(
+              (a: any) => a.name.endsWith('.zip') && !a.name.includes('source'),
+            );
+          }
+        } else if (platform === 'linux') {
+          asset = data.assets.find((a: any) => a.name.endsWith('.AppImage'));
+          if (!asset) asset = data.assets.find((a: any) => a.name.endsWith('.deb'));
+        }
+      }
+
+      if (!asset) {
+        console.log(
+          `No matching asset found for platform ${platform} in version ${remoteVersion}`,
+        );
+        return;
+      }
+
+      setUpdateInfo({
+        version: remoteVersion,
+        body: data.body,
+        downloadUrl: asset.browser_download_url,
+        assets: data.assets,
+      });
     } catch (e) {
-      console.error("Check update failed", e);
+      console.error('Check update failed', e);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const cancelUpdate = () => {
-    setUpdateInfo(null);
-  };
+  /** 用户点击标题栏更新按钮 → 打开弹窗 */
+  const openUpdate = useCallback(() => {
+    setModalVisible(true);
+  }, []);
 
-  return { checkUpdate, updateInfo, cancelUpdate, loading };
+  /** 关闭弹窗（不清除 updateInfo，标题栏按钮继续提示） */
+  const closeUpdate = useCallback(() => {
+    setModalVisible(false);
+  }, []);
+
+  return {
+    checkUpdate,
+    updateInfo,
+    /** 是否存在新版本 —— 标题栏更新按钮是否展示 */
+    hasUpdate: !!updateInfo,
+    modalVisible,
+    openUpdate,
+    closeUpdate,
+    loading,
+  };
 };
 
 function compareVersions(v1: string, v2: string) {

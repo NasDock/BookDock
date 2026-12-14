@@ -21,6 +21,8 @@ import { getApiClient } from '@bookdock/api-client';
 import type { Book } from '@bookdock/api-client';
 import type { RootStackParamList } from '../navigation/types';
 import { useOrientation } from '../hooks/useOrientation';
+import { useCheckUpdate } from '../hooks/useCheckUpdate';
+import { UpdateModal } from '../components/UpdateModal';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -34,6 +36,32 @@ function SearchNavButton() {
       style={{ marginRight: 16 }}
     >
       <Ionicons name="search" size={22} color={theme.colors.text} />
+    </TouchableOpacity>
+  );
+}
+
+/** 有新版本时才出现在标题栏的更新入口（不主动弹窗） */
+function UpdateNavButton({ onPress }: { onPress: () => void }) {
+  const actualTheme = useThemeStore((state) => state.actualTheme);
+  const theme = getTheme(actualTheme === 'dark');
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      accessibilityLabel="发现新版本"
+      style={{ marginRight: 16 }}
+    >
+      <Ionicons name="cloud-download" size={22} color={theme.colors.primary} />
+      <View
+        style={{
+          position: 'absolute',
+          top: -1,
+          right: -2,
+          width: 8,
+          height: 8,
+          borderRadius: 4,
+          backgroundColor: '#EF4444',
+        }}
+      />
     </TouchableOpacity>
   );
 }
@@ -87,6 +115,22 @@ export function RecommendScreen() {
   const [recommended, setRecommended] = useState<Book[]>([]);
   const [recLoading, setRecLoading] = useState(false);
   const [showHeaderSearch, setShowHeaderSearch] = useState(false);
+
+  // 版本更新：只静默检测，用户点击标题栏更新按钮才弹窗
+  const {
+    checkUpdate,
+    updateInfo,
+    hasUpdate,
+    modalVisible,
+    openUpdate,
+    closeUpdate,
+    startUpdate,
+    isUpdating,
+  } = useCheckUpdate();
+
+  useEffect(() => {
+    checkUpdate();
+  }, [checkUpdate]);
 
   // 订阅 Dimensions 变化：横竖屏切换后必须重算卡片宽度，否则仍用横屏宽度导致竖屏一行只剩 2 个
   const { width: screenWidth } = useOrientation();
@@ -175,12 +219,18 @@ export function RecommendScreen() {
     setShowHeaderSearch(y > 60);
   }, []);
 
-  // 同步 headerRight 搜索图标显示状态到导航栏
+  // 同步 headerRight（更新按钮 + 滚动后的搜索图标）到导航栏
   useEffect(() => {
     navigation.setOptions({
-      headerRight: () => showHeaderSearch ? <SearchNavButton /> : null,
+      headerRight: () =>
+        hasUpdate || showHeaderSearch ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            {hasUpdate ? <UpdateNavButton onPress={openUpdate} /> : null}
+            {showHeaderSearch ? <SearchNavButton /> : null}
+          </View>
+        ) : null,
     });
-  }, [showHeaderSearch, navigation]);
+  }, [showHeaderSearch, hasUpdate, navigation, openUpdate]);
 
   const styles = useMemo(() => createStyles(theme, recItemWidth, recItemHeight), [theme, recItemWidth, recItemHeight]);
 
@@ -387,6 +437,14 @@ export function RecommendScreen() {
         </View>
       )}
       </ScrollView>
+
+      <UpdateModal
+        visible={modalVisible}
+        updateInfo={updateInfo}
+        isUpdating={isUpdating}
+        onUpdate={startUpdate}
+        onClose={closeUpdate}
+      />
     </View>
   );
 }
