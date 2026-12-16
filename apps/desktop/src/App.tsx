@@ -3,6 +3,7 @@ import { AuthProvider, PremiumBadge, useAuth } from "@bookdock/auth";
 import {
   BookOpen,
   Crown,
+  Download,
   Moon,
   Plus,
   RefreshCw,
@@ -148,7 +149,15 @@ function PlusAuthRoute({ children, vipDestination = "/member-detail" }: { childr
 
 // ============ Layout ============
 
-function AppLayout({ children }: { children: React.ReactNode }) {
+function AppLayout({
+  children,
+  updateInfo,
+  onOpenUpdate,
+}: {
+  children: React.ReactNode;
+  updateInfo?: { version: string } | null;
+  onOpenUpdate?: () => void;
+}) {
   const { user, logout, isAuthenticated, membership } = useAuth();
   const isPremium = membership === "premium";
   const location = useLocation();
@@ -287,6 +296,19 @@ function AppLayout({ children }: { children: React.ReactNode }) {
 
                 {/* Right: Actions */}
                 <div className="flex-shrink-0 w-48 flex items-center justify-end space-x-3">
+                  {/* 有新版本时才出现：不主动弹窗，由用户点击后打开更新弹窗 */}
+                  {updateInfo && onOpenUpdate && (
+                    <button
+                      onClick={onOpenUpdate}
+                      title={`发现新版本 ${updateInfo.version}，点击查看`}
+                      aria-label={`发现新版本 ${updateInfo.version}`}
+                      className="relative p-2 rounded-lg text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors"
+                    >
+                      <Download className="w-5 h-5" />
+                      <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-gray-800" />
+                    </button>
+                  )}
+
                   {/* Theme toggle */}
                   <button
                     onClick={toggleTheme}
@@ -454,15 +476,29 @@ function AppLayout({ children }: { children: React.ReactNode }) {
 
 function AppRoutes() {
   const { token } = useAuth();
-  const { checkUpdate, updateInfo, cancelUpdate } = useCheckUpdate();
+  const {
+    checkUpdate,
+    updateInfo,
+    hasUpdate,
+    modalVisible,
+    openUpdate,
+    closeUpdate,
+  } = useCheckUpdate();
 
   useEffect(() => {
-    // Check update on startup
+    // 静默检查更新：只在标题栏亮起更新按钮，不主动弹窗
     const timer = setTimeout(() => {
       checkUpdate();
     }, 5000);
-    return () => clearTimeout(timer);
-  }, []);
+    // 长时间运行时定期复查（6 小时）
+    const interval = setInterval(() => {
+      checkUpdate();
+    }, 6 * 60 * 60 * 1000);
+    return () => {
+      clearTimeout(timer);
+      clearInterval(interval);
+    };
+  }, [checkUpdate]);
 
   useEffect(() => {
     initApiClient({
@@ -476,7 +512,10 @@ function AppRoutes() {
   }, [token]);
 
   return (
-    <AppLayout>
+    <AppLayout
+      updateInfo={hasUpdate ? updateInfo : null}
+      onOpenUpdate={openUpdate}
+    >
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/member-login" element={<MemberLogin />} />
@@ -619,9 +658,9 @@ function AppRoutes() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <UpdateModal
-        visible={!!updateInfo}
+        visible={modalVisible}
         updateInfo={updateInfo}
-        onCancel={cancelUpdate}
+        onCancel={closeUpdate}
       />
     </AppLayout>
   );

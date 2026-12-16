@@ -14,6 +14,8 @@ import { ApiClient, getApiClient } from '../network/ApiClient';
 import { pushRoute, RouteName, BookParams } from '../router/AppRouter';
 import { AppIcon, AppIconKind } from '../components/AppIcon';
 import { display } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
+import { checkUpdateAvailable, showUpdateDialog } from '../utils/UpdateChecker';
 
 // 封面渐变底色(对齐 mobile getBookGradient 的第一色,ArkUI 暂不用渐变)
 function getBookGradientStart(title: string): string {
@@ -82,6 +84,10 @@ export struct RecommendScreen {
   // 滚动 >60vp 时头部显示搜索图标(对齐 mobile showHeaderSearch)
   @State private showHeaderSearch: boolean = false;
 
+  // 有新版本时头部才出现更新入口(不自动弹窗,对齐 mobile useCheckUpdate 静默检测)
+  @State private hasUpdate: boolean = false;
+  @State private remoteVersion: string = '';
+
   private scroller: Scroller = new Scroller();
 
   // 首帧必须用真实屏幕宽度,onAreaChange 晚到会导致 getRecItemWidth 首帧用默认 360 算错列宽
@@ -108,6 +114,7 @@ export struct RecommendScreen {
       void this.libraryStore.fetchBooks();
     }
     void this.loadRecommendations();
+    void this.checkAppUpdate();
   }
 
   aboutToDisappear(): void {
@@ -204,6 +211,23 @@ export struct RecommendScreen {
     pushRoute(RouteName.SEARCH);
   }
 
+  // ─── 版本检查:有新版才在标题栏出现更新入口,点击后才提示 ──────
+  private async checkAppUpdate(): Promise<void> {
+    const latest: string = await checkUpdateAvailable();
+    if (latest) {
+      this.remoteVersion = latest;
+      this.hasUpdate = true;
+    }
+  }
+
+  private handleUpdatePress(): void {
+    if (!this.hasUpdate) {
+      return;
+    }
+    const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    showUpdateDialog(context, this.remoteVersion, this.themePrimary);
+  }
+
   build() {
     Column() {
       // 头部:标题 + 动态搜索图标(滚动 >60vp 才显示,对齐 mobile headerRight)
@@ -214,6 +238,23 @@ export struct RecommendScreen {
           .fontWeight(FontWeight.Bold)
           .fontColor(this.themeText)
           .layoutWeight(1)
+        // 有新版本时才出现的更新入口(点开才是提示弹窗)
+        if (this.hasUpdate) {
+          Row({ space: 4 }) {
+            AppIcon({ kind: AppIconKind.Refresh, iconSize: 13, iconColor: this.themePrimary })
+            Text('新版本')
+              .fontSize(fontSizes.sm)
+              .fontColor(this.themePrimary)
+          }
+          .height(28)
+          .padding({ left: spacing.sm, right: spacing.sm })
+          .borderRadius(borderRadius.full)
+          .backgroundColor(this.themeSurface)
+          .margin({ right: spacing.xs })
+          .onClick((): void => {
+            this.handleUpdatePress();
+          })
+        }
         if (this.showHeaderSearch) {
           Row() {
             AppIcon({ kind: AppIconKind.Search, iconSize: 22, iconColor: this.themeText })

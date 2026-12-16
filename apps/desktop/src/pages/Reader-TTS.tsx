@@ -31,11 +31,11 @@ import {
   BookOpen,
   Clock,
   FileText,
-  Gauge,
+  List,
   Pause,
   Play,
   RotateCcw,
-  Settings,
+  SlidersHorizontal,
   SkipBack,
   SkipForward,
   Square,
@@ -50,37 +50,42 @@ import React, {
   useState,
 } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { isWindowsDesktop } from "../components/WindowTitleBar";
-import { getCoverImageUrl } from "../utils/network";
+import { useThemeStore } from "../stores/authStore";
+import {
+  TTS_THEME_IDS,
+  useTtsThemeStore,
+  type TtsPlayerTheme,
+} from "../stores/ttsThemeStore";
+import "../tts-player-themes.css";
 
-function BookCover({
-  book,
-  className = "",
+type PopoverKind = "speed" | "voice" | "settings" | "sleep";
+
+/** 主题化弹出层外壳：fixed 遮罩点击关闭 + 相对锚点定位的浮层。 */
+function TtsPopover({
+  below = false,
+  align = "center",
+  kind = "",
+  onClose,
+  children,
 }: {
-  book: Book;
-  className?: string;
+  below?: boolean;
+  align?: "left" | "center" | "right";
+  kind?: string;
+  onClose: () => void;
+  children: React.ReactNode;
 }) {
-  const [coverError, setCoverError] = useState(false);
-  const coverSrc = getCoverImageUrl(book.coverUrl);
   return (
-    <div
-      className={`bg-gray-100 dark:bg-gray-700 rounded-lg overflow-hidden shadow-lg ${className}`}
-    >
-      {coverSrc && !coverError ? (
-        <img
-          src={coverSrc}
-          alt={book.title}
-          className="w-full h-full object-cover"
-          onError={() => setCoverError(true)}
-        />
-      ) : (
-        <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-blue-400 to-purple-500">
-          <span className="text-4xl text-white font-bold">
-            {book.title.charAt(0)}
-          </span>
-        </div>
-      )}
-    </div>
+    <>
+      <div className="tts-pop-mask" onClick={onClose} />
+      <div
+        className={`tts-pop tts-pop--${align}${below ? " tts-pop--below" : ""}${
+          kind ? ` tts-pop--${kind}` : ""
+        }`}
+        role="dialog"
+      >
+        {children}
+      </div>
+    </>
   );
 }
 
@@ -108,8 +113,12 @@ export default function ReaderTTS() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  // Windows 下有 36px 自绘标题栏，页面需整体下移避让
-  const isWindows = isWindowsDesktop();
+  // 播放器主题（风格由设置在 Settings 中选择；明暗跟随全局外观主题）
+  const ttsThemeRaw = useTtsThemeStore((s) => s.ttsTheme);
+  const ttsTheme: TtsPlayerTheme = TTS_THEME_IDS.includes(ttsThemeRaw)
+    ? ttsThemeRaw
+    : "paper";
+  const resolvedDark = useThemeStore((s) => s.actualTheme) === "dark";
 
   // ── Book + chapter state ─────────────────────────────────────────────
   const [book, setBook] = useState<Book | null>(null);
@@ -158,8 +167,7 @@ export default function ReaderTTS() {
     isPlaying: false,
   });
   const [showChapterPanel, setShowChapterPanel] = useState(false);
-  const [showSpeedMenu, setShowSpeedMenu] = useState(false);
-  const [showTtsSettings, setShowTtsSettings] = useState(false);
+  const [openPopover, setOpenPopover] = useState<PopoverKind | null>(null);
   const [voicesLoading, setVoicesLoading] = useState(false);
   const [isPreviewing, setIsPreviewing] = useState(false);
   const stopPreviewRef = useRef<(() => void) | null>(null);
@@ -167,7 +175,6 @@ export default function ReaderTTS() {
   const [sleepMinutes, setSleepMinutes] = useState(0);
   const [sleepRemaining, setSleepRemaining] = useState(0); // seconds
   // Panel state: open the picker without starting the timer
-  const [showSleepPanel, setShowSleepPanel] = useState(false);
   const [pendingSleepMinutes, setPendingSleepMinutes] = useState<
     number | "custom"
   >("custom");
@@ -781,9 +788,7 @@ export default function ReaderTTS() {
         handleSkipForward();
       } else if (e.key === "Escape") {
         if (showChapterPanel) setShowChapterPanel(false);
-        else if (showSleepPanel) setShowSleepPanel(false);
-        else if (showTtsSettings) setShowTtsSettings(false);
-        else if (showSpeedMenu) setShowSpeedMenu(false);
+        else if (openPopover) setOpenPopover(null);
         else if (sleepMinutes > 0) setSleepMinutes(0);
       }
     };
@@ -794,16 +799,61 @@ export default function ReaderTTS() {
     handleSkipBack,
     handleSkipForward,
     showChapterPanel,
-    showTtsSettings,
-    showSpeedMenu,
-    showSleepPanel,
+    openPopover,
     sleepMinutes,
   ]);
+
+
+  // 剩余时长估算：约 4.2 字/秒（中文 1.0x），仅用于展示
+  const remainingSeconds = useMemo(() => {
+    if (!paragraphs.length) return 0;
+    let chars = 0;
+    const idx = Math.max(
+      0,
+      Math.min(progress.paragraphIndex, paragraphs.length - 1),
+    );
+    const cur = paragraphs[idx];
+    if (cur) {
+      chars +=
+        cur.text.length *
+        (1 - Math.max(0, Math.min(1, progress.paragraphProgress || 0)));
+    }
+    for (let i = idx + 1; i < paragraphs.length; i++) {
+      chars += paragraphs[i].text.length;
+    }
+    const charsPerSec = 4.2 * Math.max(0.5, rate);
+    return Math.max(0, Math.round(chars / charsPerSec));
+  }, [paragraphs, progress.paragraphIndex, progress.paragraphProgress, rate]);
+
+  // B 主题声波条（32 条，中间高两侧低；固定参数避免每次渲染抖动）
+  const bWaveBars = useMemo(
+    () =>
+      Array.from({ length: 32 }, (_, i) => {
+        const d = Math.abs(i - 15.5) / 15.5;
+        return {
+          height: 18 + (1 - d) * 82,
+          delay: Number((i * 0.035).toFixed(2)),
+          duration: Number(
+            (0.9 + Math.abs(Math.sin(i * 1.7)) * 0.7).toFixed(2),
+          ),
+        };
+      }),
+    [],
+  );
+
+  const formatRemaining = (sec: number) => {
+    if (sec <= 0) return "即将读完";
+    if (sec < 60) return `剩余 ${sec} 秒`;
+    if (sec < 3600) return `剩余 ${Math.ceil(sec / 60)} 分钟`;
+    const h = Math.floor(sec / 3600);
+    const m = Math.round((sec % 3600) / 60);
+    return m > 0 ? `剩余 ${h} 小时 ${m} 分钟` : `剩余 ${h} 小时`;
+  };
 
   // ── Render ───────────────────────────────────────────────────────────
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
+      <div className="flex-1 min-h-0 flex items-center justify-center bg-gray-50 dark:bg-gray-900">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-4 border-blue-500 border-t-transparent mx-auto" />
           <p className="mt-4 text-gray-600 dark:text-gray-400">加载听书内容…</p>
@@ -811,9 +861,9 @@ export default function ReaderTTS() {
       </div>
     );
   }
-  if (error || !book) {
+  if (!book) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
+      <div className="flex-1 min-h-0 flex items-center justify-center bg-gray-50 dark:bg-gray-900">
         <div className="text-center max-w-md mx-auto px-4">
           <BookOpen className="w-16 h-16 text-red-400 mx-auto mb-4" />
           <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">
@@ -835,6 +885,11 @@ export default function ReaderTTS() {
     if (name === "mi") return "小米 TTS";
     return name;
   };
+  const providerShortLabel = (name: string) => {
+    if (name === "edge") return "Edge";
+    if (name === "mi") return "小米";
+    return name;
+  };
 
   const formatSleepRemaining = () => {
     const m = Math.floor(sleepRemaining / 60);
@@ -846,658 +901,1067 @@ export default function ReaderTTS() {
     return m >= 1 ? `${m}m` : `${sleepRemaining}s`;
   };
 
-  return (
-    <div
-      className={`bg-gray-50 dark:bg-gray-900 flex flex-col overflow-hidden ${
-        isWindows ? "h-[calc(100vh-2.25rem)]" : "h-screen"
-      }`}
-    >
-      <main className="flex-1 flex flex-col lg:flex-row overflow-hidden">
-        {/* Sidebar */}
-        <div className="lg:w-96 bg-white dark:bg-gray-800 border-b lg:border-b-0 lg:border-r border-gray-200 dark:border-gray-700 flex flex-col shrink-0">
-          {/* Sidebar header: back button + chapter title */}
-          <div
-            data-tauri-drag-region
-            className={`sticky z-20 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 ${
-              isWindows ? "top-9" : "top-0"
-            }`}
-          >
-            <div className="flex items-center px-4 h-14">
-              <button
-                onClick={async () => {
-                  const offsetMs = manager.getCurrentOffsetMs();
-                  console.log("[Reader-TTS] back clicked", {
-                    bookId: book?.id,
-                    chapterIndex: chapterIndexRef.current,
-                    paragraphIndex: progress.paragraphIndex,
-                    offsetMs,
-                  });
-                  // 不停止播放：返回后由全局 mini 播放器继续展示与控制。
-                  // Ensure the global last-read pointer is flushed even if
-                  // the manager's internal config lacked a bookId.
-                  if (book?.id) {
-                    const apiClient = getApiClient();
-                    console.log("[Reader-TTS] sending saveBookLastRead", {
-                      bookId: book.id,
-                      chapterIndex: chapterIndexRef.current,
-                      paragraphIndex: progress.paragraphIndex,
-                      audioOffsetMs: offsetMs,
-                    });
-                    void apiClient
-                      .saveBookLastRead({
-                        bookId: book.id,
-                        chapterIndex: chapterIndexRef.current,
-                        paragraphIndex: progress.paragraphIndex,
-                        audioOffsetMs: offsetMs,
-                      })
-                      .then((r) =>
-                        console.log("[Reader-TTS] saveBookLastRead result", r),
-                      )
-                      .catch((e) =>
-                        console.error("[Reader-TTS] saveBookLastRead error", e),
-                      );
-                  } else {
-                    console.warn("[Reader-TTS] no book.id, skipping last-read");
-                  }
-                  navigate(-1);
-                }}
-                className="flex items-center gap-2 text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white shrink-0"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span className="text-sm">返回</span>
-              </button>
-              <div className="flex-1" />
-            </div>
-            {error && (
-              <div
-                role="alert"
-                className="mx-3 mb-2 flex items-start gap-2 rounded-md border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/50 px-3 py-2 text-xs text-red-700 dark:text-red-300"
-              >
-                <span className="flex-1 break-words">{error}</span>
-                <button
-                  onClick={() => setError(null)}
-                  className="shrink-0 text-red-500 hover:text-red-700"
-                  aria-label="关闭提示"
-                >
-                  ×
-                </button>
-              </div>
-            )}
-          </div>
+  const handleBack = () => {
+    const offsetMs = manager.getCurrentOffsetMs();
+    console.log("[Reader-TTS] back clicked", {
+      bookId: book.id,
+      chapterIndex: chapterIndexRef.current,
+      paragraphIndex: progress.paragraphIndex,
+      offsetMs,
+    });
+    // 不停止播放：返回后由全局 mini 播放器继续展示与控制。
+    // Ensure the global last-read pointer is flushed even if
+    // the manager's internal config lacked a bookId.
+    if (book.id) {
+      const apiClient = getApiClient();
+      console.log("[Reader-TTS] sending saveBookLastRead", {
+        bookId: book.id,
+        chapterIndex: chapterIndexRef.current,
+        paragraphIndex: progress.paragraphIndex,
+        audioOffsetMs: offsetMs,
+      });
+      void apiClient
+        .saveBookLastRead({
+          bookId: book.id,
+          chapterIndex: chapterIndexRef.current,
+          paragraphIndex: progress.paragraphIndex,
+          audioOffsetMs: offsetMs,
+        })
+        .then((r) => console.log("[Reader-TTS] saveBookLastRead result", r))
+        .catch((e) =>
+          console.error("[Reader-TTS] saveBookLastRead error", e),
+        );
+    } else {
+      console.warn("[Reader-TTS] no book.id, skipping last-read");
+    }
+    navigate(-1);
+  };
 
-          <div className="p-5 flex flex-col gap-4 overflow-y-auto flex-1">
-            {/* Book info */}
-            <div className="flex flex-col items-center text-center">
-              <BookCover book={book} className="w-32 h-44" />
-              <h1 className="mt-4 text-xl font-bold text-gray-900 dark:text-white">
-                {book.title}
-              </h1>
-              <p className="text-gray-500 dark:text-gray-400">
-                {book.author || "未知作者"}
-              </p>
-              <p
-                className="mt-2 text-sm text-gray-500 dark:text-gray-400 truncate max-w-full"
-                title={chapterTitle || "未加载"}
-              >
-                {chapterTitle || "加载中…"}
-              </p>
-            </div>
+  // ── Derived UI values ────────────────────────────────────────────────
+  const isPlaying = state === "playing";
+  const totalParas = Math.max(
+    1,
+    paragraphs.length || progress.totalParagraphs || 0,
+  );
+  const currentParaIdx = Math.max(
+    0,
+    Math.min(progress.paragraphIndex, Math.max(0, paragraphs.length - 1)),
+  );
+  const currentParaNo = Math.min(progress.paragraphIndex + 1, totalParas);
+  const chapterRatio = Math.max(0, Math.min(1, progress.chapterProgress || 0));
+  const progressPct = chapterRatio * 100;
+  const percentLabel = Math.round(progressPct);
+  const chapterTitleDisplay =
+    chapterTitle || chapters[chapterIndex]?.title || "未命名章节";
+  const cleanChapterTitle =
+    chapterTitleDisplay
+      .replace(
+        /^\s*第[0-9零〇一二三四五六七八九十百千两]+[章节回卷][\s:：·.、-]*/,
+        "",
+      )
+      .trim() || chapterTitleDisplay;
+  const chapterNoLabel = `第 ${chapterIndex + 1} 章`;
+  const currentVoice = voices.find((v) => v.id === voiceId);
+  const voiceName = currentVoice?.name || (voiceId ? voiceId : "默认音色");
 
-            {/* (TTS settings moved to the ⚙ popover in the control bar) */}
+  const remainingLabel = formatRemaining(remainingSeconds);
+  const statusLabel =
+    state === "loading" ? "正在合成…" : isPlaying ? "正在朗读" : "已暂停";
 
-            {/* Progress bar */}
-            <div>
-              <div className="flex items-center justify-between text-sm text-gray-500 dark:text-gray-400 mb-2">
-                <span>
-                  {progress.paragraphIndex + 1} / {progress.totalParagraphs} 段
-                </span>
-                <span>{Math.round(progress.chapterProgress * 100)}%</span>
-              </div>
-              <div
-                className="h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden cursor-pointer"
-                onClick={handleSeek}
-                role="slider"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(progress.chapterProgress * 100)}
-              >
-                <div
-                  className="h-full bg-gradient-to-r from-blue-500 to-purple-500 transition-all"
-                  style={{ width: `${progress.chapterProgress * 100}%` }}
-                />
-              </div>
-              <p className="mt-1 text-xs text-gray-400">
-                点击进度条或段落即可跳转
-              </p>
-            </div>
+  const playIcon =
+    state === "loading" ? (
+      <RotateCcw className="ic animate-spin" />
+    ) : isPlaying ? (
+      <Pause className="ic" fill="currentColor" stroke="none" />
+    ) : (
+      <Play className="ic" fill="currentColor" stroke="none" />
+    );
 
-            {/* Playback controls */}
-            <div className="flex items-center justify-center gap-2 py-2 flex-wrap">
-              {/* TTS settings popover (provider / voice / language) */}
-              <div className="relative">
-                <button
-                  onClick={() => setShowTtsSettings((v) => !v)}
-                  className="p-2.5 rounded-full bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200"
-                  title="TTS 设置"
-                  aria-label="TTS 设置"
-                >
-                  <Settings className="w-4 h-4" />
-                </button>
-                {showTtsSettings && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-10"
-                      onClick={() => setShowTtsSettings(false)}
-                    />
-                    <div className="absolute bottom-full left-0 mb-2 z-20 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-lg shadow-lg w-72 p-3 space-y-2 text-left">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                        朗读设置
-                      </p>
-                      <div>
-                        <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">
-                          语言筛选
-                        </label>
-                        <select
-                          value={language || ""}
-                          onChange={(e) =>
-                            setLanguage(e.target.value || undefined)
-                          }
-                          className="w-full px-2 py-1.5 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
-                        >
-                          <option value="">全部</option>
-                          <option value="zh">中文</option>
-                          <option value="en">英语</option>
-                          <option value="ja">日语</option>
-                          <option value="ko">韩语</option>
-                          <option value="fr">法语</option>
-                          <option value="de">德语</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">
-                          服务商
-                        </label>
-                        <select
-                          value={provider}
-                          onChange={(e) => setProvider(e.target.value)}
-                          className="w-full px-2 py-1.5 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
-                        >
-                          {providers.length === 0 ? (
-                            <option value={provider}>
-                              {providerLabel(provider)}
-                            </option>
-                          ) : (
-                            providers.map((p) => (
-                              <option
-                                key={p.name}
-                                value={p.name}
-                                disabled={!p.enabled}
-                              >
-                                {providerLabel(p.name)}
-                                {p.status === "needs_config" ? " *" : ""}
-                              </option>
-                            ))
-                          )}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">
-                          语音
-                        </label>
-                        <div className="flex gap-1">
-                          <select
-                            value={voiceId}
-                            onChange={(e) => setVoiceId(e.target.value)}
-                            disabled={voicesLoading}
-                            className="flex-1 min-w-0 px-2 py-1.5 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
-                          >
-                            <option value="">默认</option>
-                            {voices.map((v) => (
-                              <option key={v.id} value={v.id}>
-                                {v.name} ({v.language || v.lang || ""})
-                              </option>
-                            ))}
-                          </select>
-                          <button
-                            type="button"
-                            onClick={handlePreviewVoice}
-                            disabled={voicesLoading}
-                            title={isPreviewing ? "停止试听" : "试听当前音色"}
-                            className={`shrink-0 w-9 flex items-center justify-center rounded border border-gray-300 dark:border-gray-600 text-blue-500 hover:bg-blue-50 dark:hover:bg-gray-600 disabled:opacity-50 ${
-                              isPreviewing
-                                ? "bg-blue-100 dark:bg-blue-900/40"
-                                : "bg-white dark:bg-gray-700"
-                            }`}
-                          >
-                            {isPreviewing ? (
-                              <Square className="w-3.5 h-3.5" />
-                            ) : (
-                              <Volume2 className="w-4 h-4" />
-                            )}
-                          </button>
-                        </div>
-                      </div>
-                      <p className="text-[11px] text-gray-400 pt-1 border-t border-gray-100 dark:border-gray-700">
-                        仅对当前听书生效，不影响全局默认。
-                      </p>
-                    </div>
-                  </>
-                )}
-              </div>
+  const previewIcon = isPreviewing ? (
+    <Square className="w-3.5 h-3.5" />
+  ) : (
+    <Volume2 className="w-4 h-4" />
+  );
 
-              {/* Speed picker (icon only, dropdown shows current rate) */}
-              <div className="relative">
-                <button
-                  onClick={() => setShowSpeedMenu((v) => !v)}
-                  className="p-2.5 rounded-full bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 relative"
-                  title={`倍速 ${rate.toFixed(1)}x`}
-                  aria-label="倍速"
-                >
-                  <Gauge className="w-4 h-4" />
-                  {rate !== 1.0 && (
-                    <span className="absolute -top-1 -right-1 bg-blue-500 text-white text-[10px] leading-none rounded-full px-1 py-0.5 font-semibold">
-                      {rate.toFixed(1)}x
-                    </span>
-                  )}
-                </button>
-                {showSpeedMenu && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-10"
-                      onClick={() => setShowSpeedMenu(false)}
-                    />
-                    <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-20 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-lg shadow-lg overflow-hidden min-w-[80px]">
-                      {[0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0].map((r) => (
-                        <button
-                          key={r}
-                          onClick={() => {
-                            setRate(r);
-                            setShowSpeedMenu(false);
-                          }}
-                          className={`block w-full px-4 py-1.5 text-sm text-left text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-700 ${
-                            rate === r
-                              ? "bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300 font-semibold"
-                              : ""
-                          }`}
-                        >
-                          {r.toFixed(1)}x
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
+  const handleSleepButton = () => {
+    if (openPopover === "sleep") {
+      setOpenPopover(null);
+      return;
+    }
+    setPendingSleepMinutes(sleepMinutes > 0 ? sleepMinutes : "custom");
+    setCustomSleepInput(sleepMinutes > 0 ? String(sleepMinutes) : "");
+    setOpenPopover("sleep");
+  };
 
-              <button
-                onClick={handleSkipBack}
-                className="p-2.5 rounded-full bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200"
-                title="上一段"
-                aria-label="上一段"
-              >
-                <SkipBack className="w-4 h-4" />
-              </button>
-              <button
-                onClick={handlePlayPause}
-                disabled={state === "loading"}
-                className={`w-14 h-14 rounded-full flex items-center justify-center text-2xl ${
-                  state === "playing"
-                    ? "bg-red-500 hover:bg-red-600"
-                    : "bg-blue-500 hover:bg-blue-600"
-                } text-white shadow-lg disabled:opacity-50`}
-                title={state === "playing" ? "暂停" : "播放"}
-                aria-label={state === "playing" ? "暂停" : "播放"}
-              >
-                {state === "loading" ? (
-                  <RotateCcw className="w-5 h-5 animate-spin" />
-                ) : state === "playing" ? (
-                  <Pause className="w-5 h-5" />
-                ) : (
-                  <Play className="w-5 h-5" />
-                )}
-              </button>
-              <button
-                onClick={handleSkipForward}
-                className="p-2.5 rounded-full bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200"
-                title="下一段"
-                aria-label="下一段"
-              >
-                <SkipForward className="w-4 h-4" />
-              </button>
+  const togglePopover = (kind: PopoverKind) =>
+    setOpenPopover((prev) => (prev === kind ? null : kind));
 
-              {/* Chapter picker */}
-              <button
-                onClick={() => setShowChapterPanel(true)}
-                className="p-2.5 rounded-full bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200"
-                title="章节"
-                aria-label="章节"
-                disabled={chapters.length === 0}
-              >
-                <BookOpen className="w-4 h-4" />
-              </button>
-
-              {/* Sleep timer */}
-              <div className="relative">
-                <button
-                  onClick={() => {
-                    setShowSleepPanel(true);
-                    setPendingSleepMinutes(
-                      sleepMinutes > 0 ? sleepMinutes : "custom",
-                    );
-                    setCustomSleepInput(
-                      sleepMinutes > 0 ? String(sleepMinutes) : "",
-                    );
-                  }}
-                  className="p-2.5 rounded-full bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 relative"
-                  title={
-                    sleepMinutes > 0
-                      ? `定时关闭 ${formatSleepRemaining()}`
-                      : "定时关闭"
-                  }
-                  aria-label="定时关闭"
-                >
-                  <Clock className="w-4 h-4" />
-                  {sleepMinutes > 0 && (
-                    <span className="absolute -top-1 -right-1 bg-amber-500 text-white text-[10px] leading-none rounded-full px-1 py-0.5 font-semibold">
-                      {formatSleepShort()}
-                    </span>
-                  )}
-                </button>
-                {showSleepPanel && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-10"
-                      onClick={() => setShowSleepPanel(false)}
-                    />
-                    <div className="absolute bottom-full right-0 mb-2 z-20 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-lg shadow-lg p-3 w-64 text-left space-y-2">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                        定时关闭
-                      </p>
-                      {sleepMinutes > 0 && (
-                        <p className="text-xs text-amber-600 dark:text-amber-400">
-                          当前: {formatSleepRemaining()} 后停止
-                        </p>
-                      )}
-
-                      {/* Quick presets */}
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {[30, 60, 120].map((m) => (
-                          <button
-                            key={m}
-                            onClick={() => {
-                              setPendingSleepMinutes(m);
-                              setCustomSleepInput("");
-                            }}
-                            className={`px-2 py-1.5 rounded text-sm font-medium border transition-colors ${
-                              pendingSleepMinutes === m
-                                ? "bg-blue-500 border-blue-500 text-white"
-                                : "bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:border-blue-400"
-                            }`}
-                          >
-                            {m < 60 ? `${m}分` : `${m / 60}小时`}
-                          </button>
-                        ))}
-                      </div>
-
-                      {/* Custom input */}
-                      <div>
-                        <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">
-                          自定义（分钟）
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          max={600}
-                          value={
-                            pendingSleepMinutes === "custom"
-                              ? customSleepInput
-                              : ""
-                          }
-                          onFocus={() => {
-                            if (pendingSleepMinutes !== "custom") {
-                              setPendingSleepMinutes("custom");
-                              setCustomSleepInput("");
-                            }
-                          }}
-                          onChange={(e) => {
-                            setPendingSleepMinutes("custom");
-                            setCustomSleepInput(e.target.value);
-                          }}
-                          placeholder="例如 45"
-                          className="w-full px-2 py-1.5 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        />
-                      </div>
-
-                      {/* Actions */}
-                      <div className="flex gap-1.5 pt-1">
-                        <button
-                          onClick={() => {
-                            const mins =
-                              pendingSleepMinutes === "custom"
-                                ? parseInt(customSleepInput, 10)
-                                : pendingSleepMinutes;
-                            if (!mins || mins <= 0) return;
-                            setSleepMinutes(mins);
-                            setShowSleepPanel(false);
-                          }}
-                          className="flex-1 px-3 py-1.5 rounded bg-blue-500 hover:bg-blue-600 text-white text-sm font-medium"
-                        >
-                          确定
-                        </button>
-                        {sleepMinutes > 0 && (
-                          <button
-                            onClick={() => {
-                              setSleepMinutes(0);
-                              setShowSleepPanel(false);
-                            }}
-                            className="px-3 py-1.5 rounded bg-red-500 hover:bg-red-600 text-white text-sm font-medium"
-                          >
-                            取消
-                          </button>
-                        )}
-                        <button
-                          onClick={() => setShowSleepPanel(false)}
-                          className="px-3 py-1.5 rounded bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 text-sm"
-                        >
-                          关闭
-                        </button>
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {/* Chapter switcher moved to side panel triggered from controls */}
-
-            {/* Book info — description, publisher, ISBN, etc. */}
-            {book && (
-              <div className="border-t border-gray-200 dark:border-gray-700 pt-4 mt-2 space-y-3">
-                {book.description && (
-                  <div>
-                    <h4 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">
-                      简介
-                    </h4>
-                    <p
-                      className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-line"
-                      style={{
-                        display: "-webkit-box",
-                        WebkitLineClamp: 6,
-                        WebkitBoxOrient: "vertical",
-                        overflow: "hidden",
-                      }}
-                    >
-                      {book.description}
-                    </p>
-                  </div>
-                )}
-                <dl className="text-xs space-y-1.5">
-                  {book.author && (
-                    <div className="flex gap-2">
-                      <dt className="w-14 shrink-0 text-gray-500 dark:text-gray-400">
-                        作者
-                      </dt>
-                      <dd className="text-gray-800 dark:text-gray-200">
-                        {book.author}
-                      </dd>
-                    </div>
-                  )}
-                  {book.publisher && (
-                    <div className="flex gap-2">
-                      <dt className="w-14 shrink-0 text-gray-500 dark:text-gray-400">
-                        出版社
-                      </dt>
-                      <dd className="text-gray-800 dark:text-gray-200">
-                        {book.publisher}
-                      </dd>
-                    </div>
-                  )}
-                  {book.isbn && (
-                    <div className="flex gap-2">
-                      <dt className="w-14 shrink-0 text-gray-500 dark:text-gray-400">
-                        ISBN
-                      </dt>
-                      <dd className="text-gray-800 dark:text-gray-200 font-mono">
-                        {book.isbn}
-                      </dd>
-                    </div>
-                  )}
-                  {book.language && (
-                    <div className="flex gap-2">
-                      <dt className="w-14 shrink-0 text-gray-500 dark:text-gray-400">
-                        语言
-                      </dt>
-                      <dd className="text-gray-800 dark:text-gray-200">
-                        {book.language}
-                      </dd>
-                    </div>
-                  )}
-                  {book.format && (
-                    <div className="flex gap-2">
-                      <dt className="w-14 shrink-0 text-gray-500 dark:text-gray-400">
-                        格式
-                      </dt>
-                      <dd className="text-gray-800 dark:text-gray-200 uppercase">
-                        {book.format}
-                      </dd>
-                    </div>
-                  )}
-                </dl>
-              </div>
-            )}
-
-            {/* Keyboard hint — pinned to the bottom of the sidebar */}
-            <div className="mt-auto pt-3 border-t border-gray-200 dark:border-gray-700">
-              <p className="text-[11px] text-gray-400 dark:text-gray-500 leading-relaxed">
-                空格 播放/暂停
-                <br />
-                ← → 切换段落
-                <br />
-                点击段落或进度条跳转
-              </p>
-            </div>
-          </div>
-          {/* /scrollable inner wrapper */}
+  // ── Read body ────────────────────────────────────────────────────────
+  const renderReadBody = () => {
+    if (paragraphs.length === 0) {
+      return (
+        <div className="tts-empty">
+          <FileText className="ic" />
+          <p>无法提取文本内容</p>
         </div>
+      );
+    }
+    return (
+      <div className="read-body">
+        {paragraphs.map((p, idx) => {
+          const isCurrent = idx === progress.paragraphIndex;
+          const cls = isCurrent ? "now" : idx < progress.paragraphIndex ? "past" : "";
+          let content: React.ReactNode = p.text;
+          if (isCurrent) {
+            const ratio = Math.max(
+              0,
+              Math.min(1, progress.paragraphProgress || 0),
+            );
+            const litLen = Math.round(p.text.length * ratio);
+            if (litLen > 0) {
+              content = (
+                <>
+                  <span className="lit">{p.text.slice(0, litLen)}</span>
+                  {p.text.slice(litLen)}
+                </>
+              );
+            }
+          }
+          return (
+            <p
+              key={p.id}
+              ref={(el) => {
+                paragraphRefs.current[idx] = el;
+              }}
+              data-paragraph-id={p.id}
+              onClick={() => manager.jumpTo(idx)}
+              title="点击从本段开始朗读"
+              className={cls}
+            >
+              {content}
+            </p>
+          );
+        })}
+      </div>
+    );
+  };
 
-        {/* Paragraphs — right side, body only */}
-        <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-gray-50 dark:bg-gray-900">
-          <div className="flex-1 p-6 overflow-y-auto min-h-0">
-            {paragraphs.length > 0 ? (
-              <div className="text-lg leading-relaxed space-y-3">
-                {paragraphs.map((p, idx) => {
-                  const isCurrent = idx === progress.paragraphIndex;
-                  const isPast = idx < progress.paragraphIndex;
+  // ── Popover renderers ────────────────────────────────────────────────
+  const renderSpeedPopover = (
+    align: "left" | "center" | "right" = "center",
+    below = false,
+  ) => {
+    if (openPopover !== "speed") return null;
+    return (
+      <TtsPopover align={align} below={below} onClose={() => setOpenPopover(null)}>
+        <div className="tts-speed-list">
+          {[0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0].map((r) => (
+            <button
+              key={r}
+              type="button"
+              onClick={() => {
+                setRate(r);
+                setOpenPopover(null);
+              }}
+              className={`tts-speed-opt${rate === r ? " is-active" : ""}`}
+            >
+              {r.toFixed(1)}×
+            </button>
+          ))}
+        </div>
+      </TtsPopover>
+    );
+  };
+
+  const renderVoiceRow = () => (
+    <div className="tts-voice-row">
+      <select
+        className="tts-select"
+        value={voiceId}
+        onChange={(e) => setVoiceId(e.target.value)}
+        disabled={voicesLoading}
+      >
+        <option value="">默认</option>
+        {voices.map((v) => (
+          <option key={v.id} value={v.id}>
+            {v.name} ({v.language || v.lang || ""})
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        onClick={handlePreviewVoice}
+        disabled={voicesLoading}
+        title={isPreviewing ? "停止试听" : "试听当前音色"}
+        className="tts-preview-icon"
+      >
+        {previewIcon}
+      </button>
+    </div>
+  );
+
+  const renderVoicePopover = (
+    align: "left" | "center" | "right" = "center",
+    below = false,
+  ) => {
+    if (openPopover !== "voice") return null;
+    return (
+      <TtsPopover
+        kind="voice"
+        align={align}
+        below={below}
+        onClose={() => setOpenPopover(null)}
+      >
+        <p className="tts-pop-title">音色</p>
+        {renderVoiceRow()}
+        <p className="tts-hint">仅对当前听书生效，不影响全局默认。</p>
+      </TtsPopover>
+    );
+  };
+
+  const renderSettingsPopover = (
+    align: "left" | "center" | "right" = "center",
+    below = false,
+  ) => {
+    if (openPopover !== "settings") return null;
+    return (
+      <TtsPopover
+        kind="settings"
+        align={align}
+        below={below}
+        onClose={() => setOpenPopover(null)}
+      >
+        <p className="tts-pop-title">朗读设置</p>
+        <div className="tts-field">
+          <label className="tts-label">语言筛选</label>
+          <select
+            className="tts-select"
+            value={language || ""}
+            onChange={(e) => setLanguage(e.target.value || undefined)}
+          >
+            <option value="">全部</option>
+            <option value="zh">中文</option>
+            <option value="en">英语</option>
+            <option value="ja">日语</option>
+            <option value="ko">韩语</option>
+            <option value="fr">法语</option>
+            <option value="de">德语</option>
+          </select>
+        </div>
+        <div className="tts-field">
+          <label className="tts-label">服务商</label>
+          <select
+            className="tts-select"
+            value={provider}
+            onChange={(e) => setProvider(e.target.value)}
+          >
+            {providers.length === 0 ? (
+              <option value={provider}>{providerLabel(provider)}</option>
+            ) : (
+              providers.map((p) => (
+                <option key={p.name} value={p.name} disabled={!p.enabled}>
+                  {providerLabel(p.name)}
+                  {p.status === "needs_config" ? " *" : ""}
+                </option>
+              ))
+            )}
+          </select>
+        </div>
+        <div className="tts-field">
+          <label className="tts-label">语音</label>
+          {renderVoiceRow()}
+        </div>
+        <p className="tts-hint">仅对当前听书生效，不影响全局默认。</p>
+      </TtsPopover>
+    );
+  };
+
+  const renderSleepPopover = (
+    align: "left" | "center" | "right" = "center",
+    below = false,
+  ) => {
+    if (openPopover !== "sleep") return null;
+    return (
+      <TtsPopover
+        kind="sleep"
+        align={align}
+        below={below}
+        onClose={() => setOpenPopover(null)}
+      >
+        <p className="tts-pop-title">定时关闭</p>
+        {sleepMinutes > 0 && (
+          <p className="tts-sleep-current">
+            当前：{formatSleepRemaining()} 后停止
+          </p>
+        )}
+        <div className="tts-sleep-presets">
+          {[30, 60, 120].map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => {
+                setPendingSleepMinutes(m);
+                setCustomSleepInput("");
+              }}
+              className={`tts-sleep-preset${
+                pendingSleepMinutes === m ? " is-active" : ""
+              }`}
+            >
+              {m < 60 ? `${m}分` : `${m / 60}小时`}
+            </button>
+          ))}
+        </div>
+        <div className="tts-field">
+          <label className="tts-label">自定义（分钟）</label>
+          <input
+            type="number"
+            min={1}
+            max={600}
+            value={pendingSleepMinutes === "custom" ? customSleepInput : ""}
+            onFocus={() => {
+              if (pendingSleepMinutes !== "custom") {
+                setPendingSleepMinutes("custom");
+                setCustomSleepInput("");
+              }
+            }}
+            onChange={(e) => {
+              setPendingSleepMinutes("custom");
+              setCustomSleepInput(e.target.value);
+            }}
+            placeholder="例如 45"
+            className="tts-input"
+          />
+        </div>
+        <div className="tts-sleep-actions">
+          <button
+            type="button"
+            className="tts-btn tts-btn-primary"
+            onClick={() => {
+              const mins =
+                pendingSleepMinutes === "custom"
+                  ? parseInt(customSleepInput, 10)
+                  : pendingSleepMinutes;
+              if (!mins || mins <= 0) return;
+              setSleepMinutes(mins);
+              setOpenPopover(null);
+            }}
+          >
+            确定
+          </button>
+          {sleepMinutes > 0 && (
+            <button
+              type="button"
+              className="tts-btn tts-btn-danger"
+              onClick={() => {
+                setSleepMinutes(0);
+                setOpenPopover(null);
+              }}
+            >
+              取消
+            </button>
+          )}
+          <button
+            type="button"
+            className="tts-btn"
+            onClick={() => setOpenPopover(null)}
+          >
+            关闭
+          </button>
+        </div>
+      </TtsPopover>
+    );
+  };
+
+  // ── Chapter drawer ───────────────────────────────────────────────────
+  const renderChapterDrawer = () => {
+    if (!showChapterPanel) return null;
+    return (
+      <div className="tts-drawer-mask" role="dialog" aria-modal="true">
+        <div
+          className="tts-drawer-backdrop"
+          onClick={() => setShowChapterPanel(false)}
+        />
+        <aside className="tts-drawer">
+          <div className="tts-drawer-head">
+            <h3>章节列表</h3>
+            <button
+              type="button"
+              onClick={() => setShowChapterPanel(false)}
+              className="tts-drawer-close"
+              aria-label="关闭"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="tts-drawer-body">
+            {chapters.length === 0 ? (
+              <div className="tts-drawer-empty">暂无章节</div>
+            ) : (
+              <ul className="tts-drawer-list">
+                {chapters.map((c) => {
+                  const isActive = c.index === chapterIndex;
                   return (
-                    <p
-                      key={p.id}
-                      ref={(el) => {
-                        paragraphRefs.current[idx] = el;
-                      }}
-                      data-paragraph-id={p.id}
-                      onClick={() => manager.jumpTo(idx)}
-                      className={`transition-all duration-200 rounded-lg px-3 py-2 cursor-pointer text-gray-900 dark:text-gray-100 ${
-                        isCurrent
-                          ? "bg-amber-100/80 dark:bg-amber-900/40 font-medium ring-2 ring-amber-300 dark:ring-amber-700 scale-[1.01]"
-                          : isPast
-                            ? "opacity-50"
-                            : "opacity-80 hover:opacity-100"
-                      }`}
-                    >
-                      {p.text}
-                    </p>
+                    <li key={c.index}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleChapterChange(c.index);
+                          setShowChapterPanel(false);
+                        }}
+                        className={`tts-drawer-item${
+                          isActive ? " is-active" : ""
+                        }`}
+                      >
+                        <span className="no">{c.index + 1}</span>
+                        <span>{c.title}</span>
+                      </button>
+                    </li>
                   );
                 })}
-              </div>
-            ) : (
-              <div className="text-center py-12 text-gray-500">
-                <FileText className="w-12 h-12 mx-auto mb-4" />
-                <p>无法提取文本内容</p>
-              </div>
+              </ul>
             )}
           </div>
+        </aside>
+      </div>
+    );
+  };
+
+  // ── Track bar (shared markup per theme with theme-specific classes) ──
+  const trackHandlers = {
+    onClick: handleSeek,
+    role: "slider" as const,
+    "aria-valuemin": 0,
+    "aria-valuemax": 100,
+    "aria-valuenow": percentLabel,
+  };
+
+  // ── Theme A · 纸感 ───────────────────────────────────────────────────
+  const renderPaper = () => (
+    <>
+      <div className="a-topbar">
+        <button type="button" className="a-back" onClick={handleBack}>
+          <ArrowLeft className="ic" />
+          返回书架
+        </button>
+        <div className="a-book">
+          <b>{book.title}</b>
+          <i>{book.author || "未知作者"}</i>
+        </div>
+        <div className="a-right">
+          <button
+            type="button"
+            className="a-chip"
+            onClick={() => setShowChapterPanel(true)}
+            disabled={chapters.length === 0}
+          >
+            <List className="ic" />
+            章节目录
+          </button>
+          <div className="tts-anchor">
+            <button type="button" className="a-chip" onClick={handleSleepButton}>
+              <Clock className="ic" />
+              {sleepMinutes > 0 ? `定时 ${formatSleepShort()}` : "定时关闭"}
+            </button>
+            {renderSleepPopover("right", true)}
+          </div>
+        </div>
+      </div>
+      <main className="a-read">
+        <div className="a-inner">
+          <div className="a-kicker">
+            <em>{chapterNoLabel}</em>
+            <span>
+              {cleanChapterTitle} · {String(chapterIndex + 1).padStart(2, "0")}
+            </span>
+          </div>
+          {renderReadBody()}
         </div>
       </main>
-
-      {/* Chapter side panel */}
-      {showChapterPanel && (
-        <div
-          className="fixed inset-0 z-50 flex justify-end"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div
-            className="absolute inset-0 bg-black/40"
-            onClick={() => setShowChapterPanel(false)}
-          />
-          <div className="relative w-80 max-w-[90vw] h-full bg-white dark:bg-gray-800 shadow-2xl flex flex-col">
-            <div className="flex items-center justify-between p-4 border-b border-gray-200 dark:border-gray-700">
-              <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                章节列表
-              </h3>
-              <button
-                onClick={() => setShowChapterPanel(false)}
-                className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
-                aria-label="关闭"
-              >
-                <X className="w-5 h-5" />
-              </button>
+      <footer className="a-player">
+        <div className="a-disc">
+          <div className="a-art">{book.title.charAt(0)}</div>
+          <span className="a-hole" />
+        </div>
+        <div className="a-info">
+          <div className="t1">{chapterTitleDisplay}</div>
+          <div className="t2">
+            <span className="a-live">
+              <b />
+            </span>
+            {statusLabel} · {voiceName}
+          </div>
+        </div>
+        <div className="a-mid">
+          <div className="a-trackrow">
+            <div className="a-wave">
+              <i />
+              <i />
+              <i />
+              <i />
+              <i />
             </div>
-            <div className="flex-1 overflow-y-auto">
-              {chapters.length === 0 ? (
-                <div className="p-6 text-center text-sm text-gray-500">
-                  暂无章节
-                </div>
-              ) : (
-                <ul>
-                  {chapters.map((c) => {
-                    const isActive = c.index === chapterIndex;
-                    return (
-                      <li key={c.index}>
-                        <button
-                          onClick={() => {
-                            handleChapterChange(c.index);
-                            setShowChapterPanel(false);
-                          }}
-                          className={`w-full text-left px-4 py-3 border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors ${
-                            isActive
-                              ? "bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 font-medium"
-                              : "text-gray-700 dark:text-gray-200"
-                          }`}
-                        >
-                          <span className="inline-block w-8 text-xs text-gray-400">
-                            {c.index + 1}
-                          </span>
-                          {c.title}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
+            <div className="a-track" {...trackHandlers}>
+              <div className="a-fill" style={{ width: `${progressPct}%` }} />
+              <div className="a-knob" style={{ left: `${progressPct}%` }} />
+            </div>
+            <div className="tts-anchor">
+              <button
+                type="button"
+                className="a-ib txt"
+                onClick={() => togglePopover("speed")}
+                title="倍速"
+              >
+                {rate.toFixed(1)}×
+              </button>
+              {renderSpeedPopover("center")}
+            </div>
+          </div>
+          <div className="a-meta">
+            <span>
+              第 {currentParaNo} 段 / {totalParas} 段
+            </span>
+            <span>
+              {remainingLabel} · {percentLabel}%
+            </span>
+          </div>
+        </div>
+        <div className="a-ctrls">
+          <button
+            type="button"
+            className="a-ib"
+            onClick={handleSkipBack}
+            disabled={progress.paragraphIndex <= 0}
+            title="上一段"
+            aria-label="上一段"
+          >
+            <SkipBack className="ic" />
+          </button>
+          <button
+            type="button"
+            className="a-play"
+            onClick={handlePlayPause}
+            disabled={state === "loading" || paragraphs.length === 0}
+            title={isPlaying ? "暂停" : "播放"}
+            aria-label={isPlaying ? "暂停" : "播放"}
+          >
+            {playIcon}
+          </button>
+          <button
+            type="button"
+            className="a-ib"
+            onClick={handleSkipForward}
+            disabled={progress.paragraphIndex >= paragraphs.length - 1}
+            title="下一段"
+            aria-label="下一段"
+          >
+            <SkipForward className="ic" />
+          </button>
+          <div className="a-sep" />
+          <div className="tts-anchor">
+            <button
+              type="button"
+              className="a-ib"
+              onClick={() => togglePopover("voice")}
+              title="音色"
+              aria-label="音色"
+            >
+              <Volume2 className="ic" />
+            </button>
+            {renderVoicePopover("right")}
+          </div>
+          <div className="tts-anchor">
+            <button
+              type="button"
+              className="a-ib"
+              onClick={() => togglePopover("settings")}
+              title="朗读设置"
+              aria-label="朗读设置"
+            >
+              <SlidersHorizontal className="ic" />
+            </button>
+            {renderSettingsPopover("right")}
+          </div>
+        </div>
+      </footer>
+    </>
+  );
+
+  // ── Theme B · 暗夜玻璃 ───────────────────────────────────────────────
+  const renderGlass = () => (
+    <>
+      <div className="b-topbar">
+        <button type="button" className="b-back" onClick={handleBack}>
+          <ArrowLeft className="ic" />
+          返回书架
+        </button>
+        <div className="b-book">
+          <b>{book.title}</b>
+          <i>{book.author || "未知作者"}</i>
+        </div>
+        <div className="b-right">
+          <button
+            type="button"
+            className="b-chip"
+            onClick={() => setShowChapterPanel(true)}
+            disabled={chapters.length === 0}
+          >
+            <List className="ic" />
+            目录
+          </button>
+          <div className="tts-anchor">
+            <button type="button" className="b-chip" onClick={handleSleepButton}>
+              <Clock className="ic" />
+              {sleepMinutes > 0 ? formatSleepShort() : "定时"}
+            </button>
+            {renderSleepPopover("right", true)}
+          </div>
+        </div>
+      </div>
+      <main className="b-read">
+        <div className="b-inner">
+          <div className="b-kicker">
+            <em>{chapterNoLabel}</em>
+            <span>{cleanChapterTitle} · {String(chapterIndex + 1).padStart(2, "0")}</span>
+          </div>
+          {renderReadBody()}
+        </div>
+      </main>
+      <footer className="b-player">
+        <div className="b-cover">{book.title.charAt(0)}</div>
+        <div className="b-info">
+          <div className="t1">{chapterTitleDisplay}</div>
+          <div className="t2">
+            <span className="b-live" />
+            {statusLabel} · {voiceName}
+          </div>
+        </div>
+        <div className="b-mid">
+          <div className="b-wave">
+            {bWaveBars.map((bar, i) => (
+              <i
+                key={i}
+                className={i / bWaveBars.length < chapterRatio ? "play" : undefined}
+                style={{
+                  height: `${bar.height}%`,
+                  animationDelay: `${bar.delay}s`,
+                  animationDuration: `${bar.duration}s`,
+                }}
+              />
+            ))}
+          </div>
+          <div className="b-track" {...trackHandlers}>
+            <div className="b-fill" style={{ width: `${progressPct}%` }} />
+            <div className="b-knob" style={{ left: `${progressPct}%` }} />
+          </div>
+          <div className="b-meta">
+            <span>
+              第 {currentParaNo} 段 / {totalParas} 段 · {percentLabel}%
+            </span>
+            <span>{remainingLabel}</span>
+          </div>
+        </div>
+        <div className="b-ctrls">
+          <div className="tts-anchor">
+            <button
+              type="button"
+              className="b-pill"
+              onClick={() => togglePopover("speed")}
+              title="倍速"
+            >
+              {rate.toFixed(1)}×
+            </button>
+            {renderSpeedPopover("center")}
+          </div>
+          <button
+            type="button"
+            className="b-ib"
+            onClick={handleSkipBack}
+            disabled={progress.paragraphIndex <= 0}
+            title="上一段"
+            aria-label="上一段"
+          >
+            <SkipBack className="ic" />
+          </button>
+          <button
+            type="button"
+            className="b-play"
+            onClick={handlePlayPause}
+            disabled={state === "loading" || paragraphs.length === 0}
+            title={isPlaying ? "暂停" : "播放"}
+            aria-label={isPlaying ? "暂停" : "播放"}
+          >
+            {playIcon}
+          </button>
+          <button
+            type="button"
+            className="b-ib"
+            onClick={handleSkipForward}
+            disabled={progress.paragraphIndex >= paragraphs.length - 1}
+            title="下一段"
+            aria-label="下一段"
+          >
+            <SkipForward className="ic" />
+          </button>
+          <div className="tts-anchor">
+            <button
+              type="button"
+              className="b-ib"
+              onClick={() => togglePopover("voice")}
+              title="音色"
+              aria-label="音色"
+            >
+              <Volume2 className="ic" />
+            </button>
+            {renderVoicePopover("right")}
+          </div>
+          <div className="tts-anchor">
+            <button
+              type="button"
+              className="b-ib"
+              onClick={() => togglePopover("settings")}
+              title="朗读设置"
+              aria-label="朗读设置"
+            >
+              <SlidersHorizontal className="ic" />
+            </button>
+            {renderSettingsPopover("right")}
+          </div>
+        </div>
+      </footer>
+    </>
+  );
+
+  // ── Theme C · 编辑极简 ───────────────────────────────────────────────
+  const renderEditorial = () => {
+    const tickTotal = 44;
+    const tickAt = Math.round((tickTotal - 1) * chapterRatio);
+    return (
+      <>
+        <div className="c-progress" style={{ width: `${progressPct}%` }} />
+        <div className="c-topbar">
+          <button type="button" className="c-back" onClick={handleBack}>
+            <ArrowLeft className="ic" />
+            返回
+          </button>
+          <div className="c-book">
+            <b>{book.title}</b>
+            <i>{book.author || "未知作者"}</i>
+          </div>
+          <div className="c-right">
+            <button
+              type="button"
+              className="c-txt"
+              onClick={() => setShowChapterPanel(true)}
+              disabled={chapters.length === 0}
+            >
+              目录
+            </button>
+            <div className="tts-anchor">
+              <button type="button" className="c-txt" onClick={handleSleepButton}>
+                {sleepMinutes > 0 ? formatSleepShort() : "定时"}
+              </button>
+              {renderSleepPopover("right", true)}
             </div>
           </div>
         </div>
+        <main className="c-read">
+          <div className="c-inner">
+            <div className="c-kicker">
+              <span className="no">
+                {String(chapterIndex + 1).padStart(2, "0")}
+              </span>
+              <span>{cleanChapterTitle}</span>
+            </div>
+            {renderReadBody()}
+          </div>
+        </main>
+        <footer className="c-player">
+          <button
+            type="button"
+            className="c-col c-col--reading"
+            onClick={() => setShowChapterPanel(true)}
+            disabled={chapters.length === 0}
+            title="打开章节列表"
+          >
+            <span className="k">Now reading</span>
+            <span className="v">{chapterTitleDisplay}</span>
+          </button>
+          <div className="c-div" />
+          <div className="tts-anchor">
+            <button
+              type="button"
+              className="c-col c-col--voice"
+              onClick={() => togglePopover("settings")}
+              title="朗读设置"
+            >
+              <span className="k">Voice</span>
+              <span className="v">
+                {voiceName} · {providerShortLabel(provider)}
+              </span>
+            </button>
+            {renderSettingsPopover("left")}
+          </div>
+          <div className="c-div" />
+          <div className="c-ruler" {...trackHandlers} title="点击跳转">
+            <div className="c-ticks">
+              {Array.from({ length: tickTotal }, (_, i) => {
+                if (i === tickAt) {
+                  return <i key={i} className="cursor" />;
+                }
+                const cls = `${i % 5 === 0 ? "major " : ""}${
+                  i < tickAt ? "done" : ""
+                }`.trim();
+                return <i key={i} className={cls || undefined} />;
+              })}
+            </div>
+            <div className="c-rumeta">
+              <span>
+                第 {currentParaNo} / {totalParas} 段
+              </span>
+              <span>{remainingLabel}</span>
+            </div>
+          </div>
+          <div className="c-div" />
+          <div className="c-ctrls">
+            <div className="tts-anchor">
+              <button
+                type="button"
+                className="c-rate"
+                onClick={() => togglePopover("speed")}
+                title="倍速"
+              >
+                {rate.toFixed(1)}×
+              </button>
+              {renderSpeedPopover("center")}
+            </div>
+            <button
+              type="button"
+              className="c-ib"
+              onClick={handleSkipBack}
+              disabled={progress.paragraphIndex <= 0}
+              title="上一段"
+              aria-label="上一段"
+            >
+              <SkipBack className="ic" />
+            </button>
+            <button
+              type="button"
+              className="c-play"
+              onClick={handlePlayPause}
+              disabled={state === "loading" || paragraphs.length === 0}
+              title={isPlaying ? "暂停" : "播放"}
+              aria-label={isPlaying ? "暂停" : "播放"}
+            >
+              {playIcon}
+            </button>
+            <button
+              type="button"
+              className="c-ib"
+              onClick={handleSkipForward}
+              disabled={progress.paragraphIndex >= paragraphs.length - 1}
+              title="下一段"
+              aria-label="下一段"
+            >
+              <SkipForward className="ic" />
+            </button>
+            <div className="tts-anchor">
+              <button
+                type="button"
+                className="c-ib"
+                onClick={() => togglePopover("voice")}
+                title="音色"
+                aria-label="音色"
+              >
+                <Volume2 className="ic" />
+              </button>
+              {renderVoicePopover("right")}
+            </div>
+          </div>
+        </footer>
+      </>
+    );
+  };
+
+  // ── Theme E · 悬浮胶囊 ───────────────────────────────────────────────
+  const renderCapsule = () => (
+    <>
+      <div className="e-topbar">
+        <button type="button" className="e-back" onClick={handleBack}>
+          <ArrowLeft className="ic" />
+          返回
+        </button>
+        <div className="e-book">
+          <b>{book.title}</b>
+          <i>{book.author || "未知作者"}</i>
+        </div>
+        <div className="e-right">
+          <button
+            type="button"
+            className="e-chip"
+            onClick={() => setShowChapterPanel(true)}
+            disabled={chapters.length === 0}
+          >
+            <List className="ic" />
+            章节目录
+          </button>
+          <div className="tts-anchor">
+            <button type="button" className="e-chip" onClick={handleSleepButton}>
+              <Clock className="ic" />
+              {sleepMinutes > 0 ? `定时 ${formatSleepShort()}` : "定时关闭"}
+            </button>
+            {renderSleepPopover("right", true)}
+          </div>
+        </div>
+      </div>
+      <main className="e-read">
+        <div className="e-inner">
+          <div className="e-kicker">
+            <b>{chapterNoLabel}</b>
+            <span>{cleanChapterTitle}</span>
+            <span style={{ color: "var(--ink-faint)" }}>
+              · {currentParaNo} / {totalParas} 段
+            </span>
+          </div>
+          {renderReadBody()}
+        </div>
+      </main>
+      <footer className="e-capsule">
+        <div className="e-thumb">
+          <span className="e-ring" />
+          {book.title.charAt(0)}
+        </div>
+        <div className="e-info">
+          <div className="t1">{chapterTitleDisplay}</div>
+          <div className="t2">
+            {voiceName} · {remainingLabel}
+          </div>
+        </div>
+        <div className="e-mid">
+          <div className="e-eq">
+            <i />
+            <i />
+            <i />
+            <i />
+          </div>
+          <div className="e-trackwrap">
+            <div className="e-track" {...trackHandlers}>
+              <div className="e-fill" style={{ width: `${progressPct}%` }} />
+              <div className="e-knob" style={{ left: `${progressPct}%` }} />
+            </div>
+            <div className="e-meta">
+              <span>
+                第 {currentParaNo} 段 / {totalParas} 段
+              </span>
+              <span>{percentLabel}%</span>
+            </div>
+          </div>
+        </div>
+        <div className="e-ctrls">
+          <div className="tts-anchor">
+            <button
+              type="button"
+              className="e-tag"
+              onClick={() => togglePopover("speed")}
+              title="倍速"
+            >
+              {rate.toFixed(1)}×
+            </button>
+            {renderSpeedPopover("center")}
+          </div>
+          <button
+            type="button"
+            className="e-ib"
+            onClick={handleSkipBack}
+            disabled={progress.paragraphIndex <= 0}
+            title="上一段"
+            aria-label="上一段"
+          >
+            <SkipBack className="ic" />
+          </button>
+          <button
+            type="button"
+            className="e-play"
+            onClick={handlePlayPause}
+            disabled={state === "loading" || paragraphs.length === 0}
+            title={isPlaying ? "暂停" : "播放"}
+            aria-label={isPlaying ? "暂停" : "播放"}
+          >
+            {playIcon}
+          </button>
+          <button
+            type="button"
+            className="e-ib"
+            onClick={handleSkipForward}
+            disabled={progress.paragraphIndex >= paragraphs.length - 1}
+            title="下一段"
+            aria-label="下一段"
+          >
+            <SkipForward className="ic" />
+          </button>
+          <div className="tts-anchor">
+            <button
+              type="button"
+              className="e-ib"
+              onClick={() => togglePopover("voice")}
+              title="音色"
+              aria-label="音色"
+            >
+              <Volume2 className="ic" />
+            </button>
+            {renderVoicePopover("right")}
+          </div>
+          <div className="tts-anchor">
+            <button
+              type="button"
+              className="e-ib"
+              onClick={() => togglePopover("settings")}
+              title="朗读设置"
+              aria-label="朗读设置"
+            >
+              <SlidersHorizontal className="ic" />
+            </button>
+            {renderSettingsPopover("right")}
+          </div>
+        </div>
+      </footer>
+    </>
+  );
+
+  // 主题 id → 样式类后缀（对应 tts-player-themes.css 的 tts-v-a/b/c/e）
+  const ttsThemeClass: Record<TtsPlayerTheme, string> = {
+    paper: "a",
+    glass: "b",
+    editorial: "c",
+    capsule: "e",
+  };
+
+  return (
+    <div
+      className={`tts-page tts-v-${ttsThemeClass[ttsTheme]}${
+        isPlaying ? " is-playing" : ""
+      }`}
+      data-theme={resolvedDark ? "dark" : "light"}
+    >
+      {error && (
+        <div role="alert" className="tts-error-banner">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            aria-label="关闭提示"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
       )}
+      {ttsTheme === "glass"
+        ? renderGlass()
+        : ttsTheme === "editorial"
+          ? renderEditorial()
+          : ttsTheme === "capsule"
+            ? renderCapsule()
+            : renderPaper()}
+      {renderChapterDrawer()}
     </div>
   );
 }

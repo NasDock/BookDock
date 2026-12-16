@@ -2,8 +2,8 @@
 // 设置页:账户(用户名/会员类型) / 偏好设置(外观/阅读设置/语音朗读设置) /
 // 安全(修改密码) / 内测计划 / 关于(存储空间/检查更新/版本) + 退出登录/注销会员账号
 // mobile → hm 关键差异:
-//   1. useCheckUpdate / UpdateModal → hm 暂占位(toast「暂不支持」),hm 版本分发不
-//      走应用内下载更新(与 mobile unsupported 分支一致)
+//   1. useCheckUpdate / UpdateModal → hm 不做应用内下载更新:检查更新只弹提示并引导到应用市场
+//      (见 utils/UpdateChecker.ets,与首页标题栏的更新入口共用)
 //   2. notificationService / fileSystemService → hm 端无对应模块,清缓存/通知行不展示
 //      (mobile 实际渲染的行里本就没有通知开关,对齐 mobile 最终 UI)
 //   3. Ionicons → AppIcon(crown 无对应用 Diamond,flask 用「⚗」几何字符)
@@ -11,7 +11,7 @@
 //   5. AsyncStorage plus key → PreferencesStore PrefKey.PLus_USER_ID
 //   6. 版本号 → bundleManager.getBundleInfoForSelfSync 动态读 app.json5 versionName
 //      (对齐 mobile require(package.json).version / desktop VITE_APP_VERSION)
-import { bundleManager } from '@kit.AbilityKit';
+import { bundleManager, common } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
 import { getTheme, Theme, spacing, fontSizes, borderRadius, ThemeStore, ThemeMode } from '../theme/Theme';
 import { AppIcon, AppIconKind } from '../components/AppIcon';
@@ -20,6 +20,7 @@ import { PrefKey, PreferencesStore } from '../utils/PreferencesStore';
 import { AuthStore } from '../store/AuthStore';
 import { ReaderStore } from '../store/ReaderStore';
 import { getApiClient } from '../network/ApiClient';
+import { checkUpdateAvailable, showUpdateDialog } from '../utils/UpdateChecker';
 import { participateInternalTest, ISuccessResponse, ParticipateInternalTestResponse } from '../network/PlusClient';
 
 // ─── 主题选项(对齐 mobile theme modal 三项)────────────────────────────
@@ -255,11 +256,17 @@ export struct SettingsScreen {
     }
   }
 
-  // ─── 检查更新(hm 暂不支持应用内更新,对齐 mobile unsupported 分支)──────
-  private handleCheckUpdatePress(): void {
+  // ─── 检查更新(hm 不做应用内下载,只提示并引导到应用市场)──────
+  private async handleCheckUpdatePress(): Promise<void> {
+    const latest: string = await checkUpdateAvailable();
+    const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    if (latest) {
+      showUpdateDialog(context, latest, this.themePrimary);
+      return;
+    }
     promptAction.showDialog({
-      title: '暂不支持',
-      message: '当前平台暂不支持检查更新',
+      title: '已是最新版本',
+      message: `当前版本 ${this.appVersion} 已是最新。`,
       buttons: [{ text: '好的', color: this.themePrimary }]
     });
   }
