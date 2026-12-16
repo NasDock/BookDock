@@ -43,8 +43,14 @@ import TrackPlayer, {
 } from "react-native-track-player";
 import type { RootStackParamList } from "../navigation/types";
 import { getCoverImageUrl } from "../services/api";
-import { useThemeStore, useTTSStore } from "../stores";
-import { borderRadius, fontSizes, getTheme, spacing } from "../utils/theme";
+import { useTtsThemeStore, useTTSStore } from "../stores";
+import {
+  borderRadius,
+  fontSizes,
+  getTtsOnPrimary,
+  getTtsTheme,
+  spacing,
+} from "../utils/theme";
 
 type TTSScreenRouteProp = RouteProp<RootStackParamList, "TTSScreen">;
 
@@ -145,8 +151,10 @@ export function TTSScreen() {
   const route = useRoute<TTSScreenRouteProp>();
   const { book, source, currentChapter } = route.params;
 
-  const actualTheme = useThemeStore((state) => state.actualTheme);
-  const theme = getTheme(actualTheme === "dark");
+  // 听书播放器主题：浅色 / 深色（与桌面端同源令牌）
+  const ttsTheme = useTtsThemeStore((state) => state.ttsTheme);
+  const theme = getTtsTheme(ttsTheme === "dark");
+  const onPrimary = getTtsOnPrimary(theme);
   const ttsStore = useTTSStore();
 
   // Derived state from store (single source of truth)
@@ -1044,7 +1052,7 @@ export function TTSScreen() {
         <View
           style={[styles.sleepBadge, { backgroundColor: theme.colors.primary }]}
         >
-          <Ionicons name="moon" size={12} color="#fff" />
+          <Ionicons name="moon" size={12} color={onPrimary} />
           <Text style={styles.sleepBadgeText}>
             {Math.floor(sleepRemaining / 60)}m
           </Text>
@@ -1133,12 +1141,12 @@ export function TTSScreen() {
         disabled={isLoadingAudio}
       >
         {isLoadingAudio ? (
-          <ActivityIndicator color="#fff" />
+          <ActivityIndicator color={onPrimary} />
         ) : (
           <Ionicons
             name={isPlaying ? "pause" : "play"}
             size={32}
-            color="#fff"
+            color={onPrimary}
           />
         )}
       </TouchableOpacity>
@@ -1278,7 +1286,7 @@ export function TTSScreen() {
                     <Text
                       style={[
                         styles.sleepOptionText,
-                        ttsStore.playbackRate === r && { color: "#fff" },
+                        ttsStore.playbackRate === r && { color: onPrimary },
                       ]}
                     >
                       {r}x
@@ -1338,7 +1346,7 @@ export function TTSScreen() {
                     <Text
                       style={[
                         styles.sleepOptionText,
-                        sleepMinutes === minutes && { color: "#fff" },
+                        sleepMinutes === minutes && { color: onPrimary },
                       ]}
                     >
                       {minutes === 0 ? "关闭" : `${minutes} 分钟`}
@@ -1558,7 +1566,7 @@ export function TTSScreen() {
                         <Text
                           style={[
                             styles.chipText,
-                            { color: active ? "#fff" : theme.colors.text },
+                            { color: active ? onPrimary : theme.colors.text },
                           ]}
                         >
                           {providerLabel(p.name)}
@@ -1800,7 +1808,7 @@ export function TTSScreen() {
   );
 }
 
-function createStyles(theme: ReturnType<typeof getTheme>) {
+function createStyles(theme: ReturnType<typeof getTtsTheme>) {
   return StyleSheet.create({
     container: {
       flex: 1,
@@ -1826,7 +1834,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       borderRadius: borderRadius.md,
     },
     buttonText: {
-      color: "#fff",
+      color: theme.dark ? "#1D1610" : "#FFFFFF",
       fontSize: fontSizes.md,
       fontWeight: "600",
     },
@@ -1935,7 +1943,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     sleepBadgeText: {
       fontSize: fontSizes.xs,
-      color: "#fff",
+      color: theme.dark ? "#1D1610" : "#FFFFFF",
       fontWeight: "600",
     },
     chapterTitleLarge: {

@@ -15,18 +15,12 @@ jobs:
     strategy:
       matrix:
         include:
+          # macOS arm64 / x64 合并到同一个 macOS runner 顺序构建：
+          # 避免同时申请两个 macOS runner，遇 GitHub 托管 runner 容量不足时排队失败。
           - os: macos-latest
             platform: mac
-            target: aarch64-apple-darwin
-            arch: arm64
             files: |
               apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
-            exts: dmg
-          - os: macos-latest
-            platform: mac
-            target: x86_64-apple-darwin
-            arch: x64
-            files: |
               apps/desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
             exts: dmg
           - os: windows-latest
@@ -70,9 +64,9 @@ jobs:
           NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
         run: pnpm install --no-frozen-lockfile
 
-      - name: Install Rust target (macOS)
+      - name: Install Rust targets (macOS)
         if: matrix.platform == 'mac'
-        run: rustup target add ${{ matrix.target }}
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
       - name: Build Desktop App (Tauri)
         if: matrix.platform != 'mac'
@@ -80,19 +74,29 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm --filter @bookdock/desktop run tauri:build
 
-      - name: Build Desktop App (Tauri, macOS ${{ matrix.arch }})
+      - name: Build Desktop App (Tauri, macOS arm64 + x64)
         if: matrix.platform == 'mac'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm --filter @bookdock/desktop exec tauri build --target ${{ matrix.target }}
+        run: |
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            pnpm --filter @bookdock/desktop exec tauri build --target "$target"
+          done
 
       - name: Rename macOS dmg with architecture
         if: matrix.platform == 'mac'
         shell: bash
         run: |
           VERSION=$(node -p "require('./apps/desktop/package.json').version")
-          for f in apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg; do
-            mv "$f" "$(dirname "$f")/BookDock-${VERSION}-${{ matrix.arch }}.dmg"
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            case "$target" in
+              aarch64*) arch=arm64 ;;
+              x86_64*) arch=x64 ;;
+            esac
+            for f in apps/desktop/src-tauri/target/$target/release/bundle/dmg/*.dmg; do
+              [ -e "$f" ] || continue
+              mv "$f" "$(dirname "$f")/BookDock-${VERSION}-${arch}.dmg"
+            done
           done
 
       - name: Upload Release Assets (Draft)

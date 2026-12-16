@@ -56,43 +56,23 @@ const TTS_THEME_PRESETS: Record<
     card: string;
   }
 > = {
-  paper: {
-    label: "A · 纸感",
-    desc: "暖纸底色 · 衬线正文 · 唱片卡",
-    previewBg: "linear-gradient(180deg, #FBF7EF, #F1E8D8)",
-    previewLine: "#E8DDC8",
-    faint: "#B5A894",
-    accent: "#B0623A",
-    card: "#FFFDF8",
+  light: {
+    label: "浅色",
+    desc: "暖纸白底 · 赭石强调 · 悬浮播放条",
+    previewBg: "linear-gradient(180deg, #FBF7F0, #F6EEE3)",
+    previewLine: "#E8DCC9",
+    faint: "#A39784",
+    accent: "#B4562E",
+    card: "#FFFDF9",
   },
-  glass: {
-    label: "B · 暗夜玻璃",
-    desc: "夜色光晕 · 毛玻璃 · 实时声波",
-    previewBg:
-      "radial-gradient(70px 50px at 18% 0%, rgba(139,124,255,.55), transparent 70%), radial-gradient(60px 50px at 96% 12%, rgba(62,224,224,.4), transparent 70%), #0B0F1A",
-    previewLine: "rgba(255,255,255,.16)",
-    faint: "#7C8AA5",
-    accent: "#8B7CFF",
-    card: "rgba(18,25,42,.95)",
-  },
-  editorial: {
-    label: "C · 编辑极简",
-    desc: "米白纸面 · 发丝线 · 刻度尺进度",
-    previewBg: "#FCFCF9",
-    previewLine: "#E3E0D6",
-    faint: "#C9C4B7",
-    accent: "#C2381F",
-    card: "#F5F4EF",
-  },
-  capsule: {
-    label: "E · 悬浮胶囊",
-    desc: "书仓蓝 · 胶囊底栏 · 轻量声柱",
-    previewBg:
-      "radial-gradient(70px 50px at 50% 0%, rgba(22,119,255,.2), transparent 70%), #F3F6FB",
-    previewLine: "#E6EBF3",
-    faint: "#AEB9CA",
-    accent: "#1677FF",
-    card: "#FFFFFF",
+  dark: {
+    label: "深色",
+    desc: "墨夜深灰 · 暖琥珀强调 · 悬浮播放条",
+    previewBg: "linear-gradient(180deg, #151920, #10131A)",
+    previewLine: "#2D3545",
+    faint: "#6E7789",
+    accent: "#E2A176",
+    card: "#202634",
   },
 };
 
@@ -387,7 +367,7 @@ export default function Settings() {
   const { user, logout, membership } = useAuth();
   const { theme, setTheme } = useThemeStore();
   const { ttsTheme, setTtsTheme } = useTtsThemeStore();
-  const activeTtsTheme = TTS_THEME_IDS.includes(ttsTheme) ? ttsTheme : "paper";
+  const activeTtsTheme = TTS_THEME_IDS.includes(ttsTheme) ? ttsTheme : "light";
   const { isVip, vipTier, vipExpiresAt, refreshVipStatus } = useAuthStore();
   const readerConfig = useReaderStore2();
 
@@ -697,9 +677,9 @@ export default function Settings() {
         </CardHeader>
         <CardContent>
           <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
-            选择听书页面的视觉风格，明暗跟随上方「主题模式」自动切换。
+            选择听书页面的明暗风格，桌面端与移动端共用同一套主题，点击立即生效。
           </p>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 gap-3">
             {TTS_THEME_IDS.map((id) => {
               const info = TTS_THEME_PRESETS[id];
               const active = activeTtsTheme === id;

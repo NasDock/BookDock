@@ -2,6 +2,7 @@ import React from 'react';
 import { Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { UpdateInfo } from '../hooks/useCheckUpdate';
 import { useThemeColors } from '../utils/theme';
+import { MarkdownText } from './MarkdownText';
 
 interface UpdateModalProps {
   visible: boolean;
@@ -55,9 +56,11 @@ export const UpdateModal = ({
               ) : null}
 
               <ScrollView style={styles.scrollView}>
-                <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
-                  {updateInfo.body}
-                </Text>
+                <MarkdownText
+                  text={updateInfo.body}
+                  color={colors.text}
+                  secondaryColor={colors.textSecondary}
+                />
               </ScrollView>
 
               <View style={styles.buttonContainer}>

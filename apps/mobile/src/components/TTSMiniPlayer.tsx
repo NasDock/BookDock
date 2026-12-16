@@ -19,8 +19,8 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import TrackPlayer, { Event, usePlaybackState, useProgress } from 'react-native-track-player';
-import { useTTSStore, useThemeStore } from '../stores';
-import { getTheme, spacing, fontSizes, borderRadius } from '../utils/theme';
+import { useTtsThemeStore, useTTSStore } from '../stores';
+import { getTtsTheme, spacing, fontSizes, borderRadius } from '../utils/theme';
 import { getCoverImageUrl } from '../services/api';
 import type { RootStackParamList } from '../navigation/types';
 import { synthesizeParagraphAudio, playParagraphAudio } from '../services/ttsAudio';
@@ -28,8 +28,8 @@ import { synthesizeParagraphAudio, playParagraphAudio } from '../services/ttsAud
 export function TTSMiniPlayer() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const ttsStore = useTTSStore();
-  const actualTheme = useThemeStore((state) => state.actualTheme);
-  const theme = getTheme(actualTheme === 'dark');
+  const ttsTheme = useTtsThemeStore((state) => state.ttsTheme);
+  const theme = getTtsTheme(ttsTheme === 'dark');
   const { width: screenWidth } = useWindowDimensions();
   const isWide = screenWidth > 600;
 
@@ -309,7 +309,7 @@ export function TTSMiniPlayer() {
   );
 }
 
-function createStyles(theme: ReturnType<typeof getTheme>) {
+function createStyles(theme: ReturnType<typeof getTtsTheme>) {
   return StyleSheet.create({
     container: {
       position: 'absolute',

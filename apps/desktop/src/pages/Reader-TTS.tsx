@@ -50,7 +50,6 @@ import React, {
   useState,
 } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { useThemeStore } from "../stores/authStore";
 import {
   TTS_THEME_IDS,
   useTtsThemeStore,
@@ -113,12 +112,11 @@ export default function ReaderTTS() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  // 播放器主题（风格由设置在 Settings 中选择；明暗跟随全局外观主题）
+  // 听书播放器主题：仅「浅色 / 深色」两项，独立驱动页面 data-theme
   const ttsThemeRaw = useTtsThemeStore((s) => s.ttsTheme);
   const ttsTheme: TtsPlayerTheme = TTS_THEME_IDS.includes(ttsThemeRaw)
     ? ttsThemeRaw
-    : "paper";
-  const resolvedDark = useThemeStore((s) => s.actualTheme) === "dark";
+    : "light";
 
   // ── Book + chapter state ─────────────────────────────────────────────
   const [book, setBook] = useState<Book | null>(null);
@@ -825,22 +823,6 @@ export default function ReaderTTS() {
     return Math.max(0, Math.round(chars / charsPerSec));
   }, [paragraphs, progress.paragraphIndex, progress.paragraphProgress, rate]);
 
-  // B 主题声波条（32 条，中间高两侧低；固定参数避免每次渲染抖动）
-  const bWaveBars = useMemo(
-    () =>
-      Array.from({ length: 32 }, (_, i) => {
-        const d = Math.abs(i - 15.5) / 15.5;
-        return {
-          height: 18 + (1 - d) * 82,
-          delay: Number((i * 0.035).toFixed(2)),
-          duration: Number(
-            (0.9 + Math.abs(Math.sin(i * 1.7)) * 0.7).toFixed(2),
-          ),
-        };
-      }),
-    [],
-  );
-
   const formatRemaining = (sec: number) => {
     if (sec <= 0) return "即将读完";
     if (sec < 60) return `剩余 ${sec} 秒`;
@@ -883,11 +865,6 @@ export default function ReaderTTS() {
   const providerLabel = (name: string) => {
     if (name === "edge") return "Microsoft Edge TTS";
     if (name === "mi") return "小米 TTS";
-    return name;
-  };
-  const providerShortLabel = (name: string) => {
-    if (name === "edge") return "Edge";
-    if (name === "mi") return "小米";
     return name;
   };
 
@@ -1326,7 +1303,7 @@ export default function ReaderTTS() {
     );
   };
 
-  // ── Track bar (shared markup per theme with theme-specific classes) ──
+  // ── Unified player（浅色 / 深色双主题，令牌见 tts-player-themes.css） ──
   const trackHandlers = {
     onClick: handleSeek,
     role: "slider" as const,
@@ -1335,612 +1312,10 @@ export default function ReaderTTS() {
     "aria-valuenow": percentLabel,
   };
 
-  // ── Theme A · 纸感 ───────────────────────────────────────────────────
-  const renderPaper = () => (
-    <>
-      <div className="a-topbar">
-        <button type="button" className="a-back" onClick={handleBack}>
-          <ArrowLeft className="ic" />
-          返回书架
-        </button>
-        <div className="a-book">
-          <b>{book.title}</b>
-          <i>{book.author || "未知作者"}</i>
-        </div>
-        <div className="a-right">
-          <button
-            type="button"
-            className="a-chip"
-            onClick={() => setShowChapterPanel(true)}
-            disabled={chapters.length === 0}
-          >
-            <List className="ic" />
-            章节目录
-          </button>
-          <div className="tts-anchor">
-            <button type="button" className="a-chip" onClick={handleSleepButton}>
-              <Clock className="ic" />
-              {sleepMinutes > 0 ? `定时 ${formatSleepShort()}` : "定时关闭"}
-            </button>
-            {renderSleepPopover("right", true)}
-          </div>
-        </div>
-      </div>
-      <main className="a-read">
-        <div className="a-inner">
-          <div className="a-kicker">
-            <em>{chapterNoLabel}</em>
-            <span>
-              {cleanChapterTitle} · {String(chapterIndex + 1).padStart(2, "0")}
-            </span>
-          </div>
-          {renderReadBody()}
-        </div>
-      </main>
-      <footer className="a-player">
-        <div className="a-disc">
-          <div className="a-art">{book.title.charAt(0)}</div>
-          <span className="a-hole" />
-        </div>
-        <div className="a-info">
-          <div className="t1">{chapterTitleDisplay}</div>
-          <div className="t2">
-            <span className="a-live">
-              <b />
-            </span>
-            {statusLabel} · {voiceName}
-          </div>
-        </div>
-        <div className="a-mid">
-          <div className="a-trackrow">
-            <div className="a-wave">
-              <i />
-              <i />
-              <i />
-              <i />
-              <i />
-            </div>
-            <div className="a-track" {...trackHandlers}>
-              <div className="a-fill" style={{ width: `${progressPct}%` }} />
-              <div className="a-knob" style={{ left: `${progressPct}%` }} />
-            </div>
-            <div className="tts-anchor">
-              <button
-                type="button"
-                className="a-ib txt"
-                onClick={() => togglePopover("speed")}
-                title="倍速"
-              >
-                {rate.toFixed(1)}×
-              </button>
-              {renderSpeedPopover("center")}
-            </div>
-          </div>
-          <div className="a-meta">
-            <span>
-              第 {currentParaNo} 段 / {totalParas} 段
-            </span>
-            <span>
-              {remainingLabel} · {percentLabel}%
-            </span>
-          </div>
-        </div>
-        <div className="a-ctrls">
-          <button
-            type="button"
-            className="a-ib"
-            onClick={handleSkipBack}
-            disabled={progress.paragraphIndex <= 0}
-            title="上一段"
-            aria-label="上一段"
-          >
-            <SkipBack className="ic" />
-          </button>
-          <button
-            type="button"
-            className="a-play"
-            onClick={handlePlayPause}
-            disabled={state === "loading" || paragraphs.length === 0}
-            title={isPlaying ? "暂停" : "播放"}
-            aria-label={isPlaying ? "暂停" : "播放"}
-          >
-            {playIcon}
-          </button>
-          <button
-            type="button"
-            className="a-ib"
-            onClick={handleSkipForward}
-            disabled={progress.paragraphIndex >= paragraphs.length - 1}
-            title="下一段"
-            aria-label="下一段"
-          >
-            <SkipForward className="ic" />
-          </button>
-          <div className="a-sep" />
-          <div className="tts-anchor">
-            <button
-              type="button"
-              className="a-ib"
-              onClick={() => togglePopover("voice")}
-              title="音色"
-              aria-label="音色"
-            >
-              <Volume2 className="ic" />
-            </button>
-            {renderVoicePopover("right")}
-          </div>
-          <div className="tts-anchor">
-            <button
-              type="button"
-              className="a-ib"
-              onClick={() => togglePopover("settings")}
-              title="朗读设置"
-              aria-label="朗读设置"
-            >
-              <SlidersHorizontal className="ic" />
-            </button>
-            {renderSettingsPopover("right")}
-          </div>
-        </div>
-      </footer>
-    </>
-  );
-
-  // ── Theme B · 暗夜玻璃 ───────────────────────────────────────────────
-  const renderGlass = () => (
-    <>
-      <div className="b-topbar">
-        <button type="button" className="b-back" onClick={handleBack}>
-          <ArrowLeft className="ic" />
-          返回书架
-        </button>
-        <div className="b-book">
-          <b>{book.title}</b>
-          <i>{book.author || "未知作者"}</i>
-        </div>
-        <div className="b-right">
-          <button
-            type="button"
-            className="b-chip"
-            onClick={() => setShowChapterPanel(true)}
-            disabled={chapters.length === 0}
-          >
-            <List className="ic" />
-            目录
-          </button>
-          <div className="tts-anchor">
-            <button type="button" className="b-chip" onClick={handleSleepButton}>
-              <Clock className="ic" />
-              {sleepMinutes > 0 ? formatSleepShort() : "定时"}
-            </button>
-            {renderSleepPopover("right", true)}
-          </div>
-        </div>
-      </div>
-      <main className="b-read">
-        <div className="b-inner">
-          <div className="b-kicker">
-            <em>{chapterNoLabel}</em>
-            <span>{cleanChapterTitle} · {String(chapterIndex + 1).padStart(2, "0")}</span>
-          </div>
-          {renderReadBody()}
-        </div>
-      </main>
-      <footer className="b-player">
-        <div className="b-cover">{book.title.charAt(0)}</div>
-        <div className="b-info">
-          <div className="t1">{chapterTitleDisplay}</div>
-          <div className="t2">
-            <span className="b-live" />
-            {statusLabel} · {voiceName}
-          </div>
-        </div>
-        <div className="b-mid">
-          <div className="b-wave">
-            {bWaveBars.map((bar, i) => (
-              <i
-                key={i}
-                className={i / bWaveBars.length < chapterRatio ? "play" : undefined}
-                style={{
-                  height: `${bar.height}%`,
-                  animationDelay: `${bar.delay}s`,
-                  animationDuration: `${bar.duration}s`,
-                }}
-              />
-            ))}
-          </div>
-          <div className="b-track" {...trackHandlers}>
-            <div className="b-fill" style={{ width: `${progressPct}%` }} />
-            <div className="b-knob" style={{ left: `${progressPct}%` }} />
-          </div>
-          <div className="b-meta">
-            <span>
-              第 {currentParaNo} 段 / {totalParas} 段 · {percentLabel}%
-            </span>
-            <span>{remainingLabel}</span>
-          </div>
-        </div>
-        <div className="b-ctrls">
-          <div className="tts-anchor">
-            <button
-              type="button"
-              className="b-pill"
-              onClick={() => togglePopover("speed")}
-              title="倍速"
-            >
-              {rate.toFixed(1)}×
-            </button>
-            {renderSpeedPopover("center")}
-          </div>
-          <button
-            type="button"
-            className="b-ib"
-            onClick={handleSkipBack}
-            disabled={progress.paragraphIndex <= 0}
-            title="上一段"
-            aria-label="上一段"
-          >
-            <SkipBack className="ic" />
-          </button>
-          <button
-            type="button"
-            className="b-play"
-            onClick={handlePlayPause}
-            disabled={state === "loading" || paragraphs.length === 0}
-            title={isPlaying ? "暂停" : "播放"}
-            aria-label={isPlaying ? "暂停" : "播放"}
-          >
-            {playIcon}
-          </button>
-          <button
-            type="button"
-            className="b-ib"
-            onClick={handleSkipForward}
-            disabled={progress.paragraphIndex >= paragraphs.length - 1}
-            title="下一段"
-            aria-label="下一段"
-          >
-            <SkipForward className="ic" />
-          </button>
-          <div className="tts-anchor">
-            <button
-              type="button"
-              className="b-ib"
-              onClick={() => togglePopover("voice")}
-              title="音色"
-              aria-label="音色"
-            >
-              <Volume2 className="ic" />
-            </button>
-            {renderVoicePopover("right")}
-          </div>
-          <div className="tts-anchor">
-            <button
-              type="button"
-              className="b-ib"
-              onClick={() => togglePopover("settings")}
-              title="朗读设置"
-              aria-label="朗读设置"
-            >
-              <SlidersHorizontal className="ic" />
-            </button>
-            {renderSettingsPopover("right")}
-          </div>
-        </div>
-      </footer>
-    </>
-  );
-
-  // ── Theme C · 编辑极简 ───────────────────────────────────────────────
-  const renderEditorial = () => {
-    const tickTotal = 44;
-    const tickAt = Math.round((tickTotal - 1) * chapterRatio);
-    return (
-      <>
-        <div className="c-progress" style={{ width: `${progressPct}%` }} />
-        <div className="c-topbar">
-          <button type="button" className="c-back" onClick={handleBack}>
-            <ArrowLeft className="ic" />
-            返回
-          </button>
-          <div className="c-book">
-            <b>{book.title}</b>
-            <i>{book.author || "未知作者"}</i>
-          </div>
-          <div className="c-right">
-            <button
-              type="button"
-              className="c-txt"
-              onClick={() => setShowChapterPanel(true)}
-              disabled={chapters.length === 0}
-            >
-              目录
-            </button>
-            <div className="tts-anchor">
-              <button type="button" className="c-txt" onClick={handleSleepButton}>
-                {sleepMinutes > 0 ? formatSleepShort() : "定时"}
-              </button>
-              {renderSleepPopover("right", true)}
-            </div>
-          </div>
-        </div>
-        <main className="c-read">
-          <div className="c-inner">
-            <div className="c-kicker">
-              <span className="no">
-                {String(chapterIndex + 1).padStart(2, "0")}
-              </span>
-              <span>{cleanChapterTitle}</span>
-            </div>
-            {renderReadBody()}
-          </div>
-        </main>
-        <footer className="c-player">
-          <button
-            type="button"
-            className="c-col c-col--reading"
-            onClick={() => setShowChapterPanel(true)}
-            disabled={chapters.length === 0}
-            title="打开章节列表"
-          >
-            <span className="k">Now reading</span>
-            <span className="v">{chapterTitleDisplay}</span>
-          </button>
-          <div className="c-div" />
-          <div className="tts-anchor">
-            <button
-              type="button"
-              className="c-col c-col--voice"
-              onClick={() => togglePopover("settings")}
-              title="朗读设置"
-            >
-              <span className="k">Voice</span>
-              <span className="v">
-                {voiceName} · {providerShortLabel(provider)}
-              </span>
-            </button>
-            {renderSettingsPopover("left")}
-          </div>
-          <div className="c-div" />
-          <div className="c-ruler" {...trackHandlers} title="点击跳转">
-            <div className="c-ticks">
-              {Array.from({ length: tickTotal }, (_, i) => {
-                if (i === tickAt) {
-                  return <i key={i} className="cursor" />;
-                }
-                const cls = `${i % 5 === 0 ? "major " : ""}${
-                  i < tickAt ? "done" : ""
-                }`.trim();
-                return <i key={i} className={cls || undefined} />;
-              })}
-            </div>
-            <div className="c-rumeta">
-              <span>
-                第 {currentParaNo} / {totalParas} 段
-              </span>
-              <span>{remainingLabel}</span>
-            </div>
-          </div>
-          <div className="c-div" />
-          <div className="c-ctrls">
-            <div className="tts-anchor">
-              <button
-                type="button"
-                className="c-rate"
-                onClick={() => togglePopover("speed")}
-                title="倍速"
-              >
-                {rate.toFixed(1)}×
-              </button>
-              {renderSpeedPopover("center")}
-            </div>
-            <button
-              type="button"
-              className="c-ib"
-              onClick={handleSkipBack}
-              disabled={progress.paragraphIndex <= 0}
-              title="上一段"
-              aria-label="上一段"
-            >
-              <SkipBack className="ic" />
-            </button>
-            <button
-              type="button"
-              className="c-play"
-              onClick={handlePlayPause}
-              disabled={state === "loading" || paragraphs.length === 0}
-              title={isPlaying ? "暂停" : "播放"}
-              aria-label={isPlaying ? "暂停" : "播放"}
-            >
-              {playIcon}
-            </button>
-            <button
-              type="button"
-              className="c-ib"
-              onClick={handleSkipForward}
-              disabled={progress.paragraphIndex >= paragraphs.length - 1}
-              title="下一段"
-              aria-label="下一段"
-            >
-              <SkipForward className="ic" />
-            </button>
-            <div className="tts-anchor">
-              <button
-                type="button"
-                className="c-ib"
-                onClick={() => togglePopover("voice")}
-                title="音色"
-                aria-label="音色"
-              >
-                <Volume2 className="ic" />
-              </button>
-              {renderVoicePopover("right")}
-            </div>
-          </div>
-        </footer>
-      </>
-    );
-  };
-
-  // ── Theme E · 悬浮胶囊 ───────────────────────────────────────────────
-  const renderCapsule = () => (
-    <>
-      <div className="e-topbar">
-        <button type="button" className="e-back" onClick={handleBack}>
-          <ArrowLeft className="ic" />
-          返回
-        </button>
-        <div className="e-book">
-          <b>{book.title}</b>
-          <i>{book.author || "未知作者"}</i>
-        </div>
-        <div className="e-right">
-          <button
-            type="button"
-            className="e-chip"
-            onClick={() => setShowChapterPanel(true)}
-            disabled={chapters.length === 0}
-          >
-            <List className="ic" />
-            章节目录
-          </button>
-          <div className="tts-anchor">
-            <button type="button" className="e-chip" onClick={handleSleepButton}>
-              <Clock className="ic" />
-              {sleepMinutes > 0 ? `定时 ${formatSleepShort()}` : "定时关闭"}
-            </button>
-            {renderSleepPopover("right", true)}
-          </div>
-        </div>
-      </div>
-      <main className="e-read">
-        <div className="e-inner">
-          <div className="e-kicker">
-            <b>{chapterNoLabel}</b>
-            <span>{cleanChapterTitle}</span>
-            <span style={{ color: "var(--ink-faint)" }}>
-              · {currentParaNo} / {totalParas} 段
-            </span>
-          </div>
-          {renderReadBody()}
-        </div>
-      </main>
-      <footer className="e-capsule">
-        <div className="e-thumb">
-          <span className="e-ring" />
-          {book.title.charAt(0)}
-        </div>
-        <div className="e-info">
-          <div className="t1">{chapterTitleDisplay}</div>
-          <div className="t2">
-            {voiceName} · {remainingLabel}
-          </div>
-        </div>
-        <div className="e-mid">
-          <div className="e-eq">
-            <i />
-            <i />
-            <i />
-            <i />
-          </div>
-          <div className="e-trackwrap">
-            <div className="e-track" {...trackHandlers}>
-              <div className="e-fill" style={{ width: `${progressPct}%` }} />
-              <div className="e-knob" style={{ left: `${progressPct}%` }} />
-            </div>
-            <div className="e-meta">
-              <span>
-                第 {currentParaNo} 段 / {totalParas} 段
-              </span>
-              <span>{percentLabel}%</span>
-            </div>
-          </div>
-        </div>
-        <div className="e-ctrls">
-          <div className="tts-anchor">
-            <button
-              type="button"
-              className="e-tag"
-              onClick={() => togglePopover("speed")}
-              title="倍速"
-            >
-              {rate.toFixed(1)}×
-            </button>
-            {renderSpeedPopover("center")}
-          </div>
-          <button
-            type="button"
-            className="e-ib"
-            onClick={handleSkipBack}
-            disabled={progress.paragraphIndex <= 0}
-            title="上一段"
-            aria-label="上一段"
-          >
-            <SkipBack className="ic" />
-          </button>
-          <button
-            type="button"
-            className="e-play"
-            onClick={handlePlayPause}
-            disabled={state === "loading" || paragraphs.length === 0}
-            title={isPlaying ? "暂停" : "播放"}
-            aria-label={isPlaying ? "暂停" : "播放"}
-          >
-            {playIcon}
-          </button>
-          <button
-            type="button"
-            className="e-ib"
-            onClick={handleSkipForward}
-            disabled={progress.paragraphIndex >= paragraphs.length - 1}
-            title="下一段"
-            aria-label="下一段"
-          >
-            <SkipForward className="ic" />
-          </button>
-          <div className="tts-anchor">
-            <button
-              type="button"
-              className="e-ib"
-              onClick={() => togglePopover("voice")}
-              title="音色"
-              aria-label="音色"
-            >
-              <Volume2 className="ic" />
-            </button>
-            {renderVoicePopover("right")}
-          </div>
-          <div className="tts-anchor">
-            <button
-              type="button"
-              className="e-ib"
-              onClick={() => togglePopover("settings")}
-              title="朗读设置"
-              aria-label="朗读设置"
-            >
-              <SlidersHorizontal className="ic" />
-            </button>
-            {renderSettingsPopover("right")}
-          </div>
-        </div>
-      </footer>
-    </>
-  );
-
-  // 主题 id → 样式类后缀（对应 tts-player-themes.css 的 tts-v-a/b/c/e）
-  const ttsThemeClass: Record<TtsPlayerTheme, string> = {
-    paper: "a",
-    glass: "b",
-    editorial: "c",
-    capsule: "e",
-  };
-
   return (
     <div
-      className={`tts-page tts-v-${ttsThemeClass[ttsTheme]}${
-        isPlaying ? " is-playing" : ""
-      }`}
-      data-theme={resolvedDark ? "dark" : "light"}
+      className={`tts-page${isPlaying ? " is-playing" : ""}`}
+      data-theme={ttsTheme}
     >
       {error && (
         <div role="alert" className="tts-error-banner">
@@ -1954,13 +1329,152 @@ export default function ReaderTTS() {
           </button>
         </div>
       )}
-      {ttsTheme === "glass"
-        ? renderGlass()
-        : ttsTheme === "editorial"
-          ? renderEditorial()
-          : ttsTheme === "capsule"
-            ? renderCapsule()
-            : renderPaper()}
+
+      <header className="tts-topbar">
+        <button type="button" className="tts-back" onClick={handleBack}>
+          <ArrowLeft className="ic" />
+          返回书架
+        </button>
+        <div className="tts-book">
+          <b>{book.title}</b>
+          <i>{book.author || "未知作者"}</i>
+        </div>
+        <div className="tts-actions">
+          <button
+            type="button"
+            className="tts-chip"
+            onClick={() => setShowChapterPanel(true)}
+            disabled={chapters.length === 0}
+          >
+            <List className="ic" />
+            章节目录
+          </button>
+          <div className="tts-anchor">
+            <button type="button" className="tts-chip" onClick={handleSleepButton}>
+              <Clock className="ic" />
+              {sleepMinutes > 0 ? `定时 ${formatSleepShort()}` : "定时关闭"}
+            </button>
+            {renderSleepPopover("right", true)}
+          </div>
+        </div>
+      </header>
+
+      <main className="tts-read">
+        <div className="tts-inner">
+          <div className="tts-kicker">
+            <em>{chapterNoLabel}</em>
+            <span>
+              {cleanChapterTitle} · {String(chapterIndex + 1).padStart(2, "0")}
+            </span>
+          </div>
+          {renderReadBody()}
+        </div>
+      </main>
+
+      <footer className="tts-dock">
+        <div className="tts-art">{book.title.charAt(0)}</div>
+        <div className="tts-info">
+          <div className="t1">{chapterTitleDisplay}</div>
+          <div className="t2">
+            <span className="tts-live">
+              <b />
+            </span>
+            {statusLabel} · {voiceName}
+          </div>
+        </div>
+        <div className="tts-mid">
+          <div className="tts-trackrow">
+            <div className="tts-wave">
+              <i />
+              <i />
+              <i />
+              <i />
+              <i />
+            </div>
+            <div className="tts-track" {...trackHandlers}>
+              <div className="tts-fill" style={{ width: `${progressPct}%` }} />
+              <div className="tts-knob" style={{ left: `${progressPct}%` }} />
+            </div>
+            <div className="tts-anchor">
+              <button
+                type="button"
+                className="tts-rate"
+                onClick={() => togglePopover("speed")}
+                title="倍速"
+              >
+                {rate.toFixed(1)}×
+              </button>
+              {renderSpeedPopover("center")}
+            </div>
+          </div>
+          <div className="tts-meta">
+            <span>
+              第 {currentParaNo} 段 / {totalParas} 段
+            </span>
+            <span>
+              {remainingLabel} · {percentLabel}%
+            </span>
+          </div>
+        </div>
+        <div className="tts-ctrls">
+          <button
+            type="button"
+            className="tts-ib"
+            onClick={handleSkipBack}
+            disabled={progress.paragraphIndex <= 0}
+            title="上一段"
+            aria-label="上一段"
+          >
+            <SkipBack className="ic" />
+          </button>
+          <button
+            type="button"
+            className="tts-play"
+            onClick={handlePlayPause}
+            disabled={state === "loading" || paragraphs.length === 0}
+            title={isPlaying ? "暂停" : "播放"}
+            aria-label={isPlaying ? "暂停" : "播放"}
+          >
+            {playIcon}
+          </button>
+          <button
+            type="button"
+            className="tts-ib"
+            onClick={handleSkipForward}
+            disabled={progress.paragraphIndex >= paragraphs.length - 1}
+            title="下一段"
+            aria-label="下一段"
+          >
+            <SkipForward className="ic" />
+          </button>
+          <div className="tts-sep" />
+          <div className="tts-anchor">
+            <button
+              type="button"
+              className="tts-ib"
+              onClick={() => togglePopover("voice")}
+              title="音色"
+              aria-label="音色"
+            >
+              <Volume2 className="ic" />
+            </button>
+            {renderVoicePopover("right")}
+          </div>
+          <div className="tts-anchor">
+            <button
+              type="button"
+              className="tts-ib"
+              onClick={() => togglePopover("settings")}
+              title="朗读设置"
+              aria-label="朗读设置"
+            >
+              <SlidersHorizontal className="ic" />
+            </button>
+            {renderSettingsPopover("right")}
+          </div>
+        </div>
+      </footer>
+
       {renderChapterDrawer()}
     </div>
   );
