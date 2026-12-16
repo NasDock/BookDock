@@ -53,6 +53,47 @@ export function useThemeColors(actualTheme: 'light' | 'dark'): ThemeColors {
   return actualTheme === 'dark' ? darkColors : lightColors;
 }
 
+// ─── 听书播放器双主题（浅色 / 深色），与桌面端 tts-player-themes.css 同源 ───
+// 浅色：暖纸白底 #FBF7F0 · 赭石强调 #B4562E
+// 深色：墨夜深灰 #151920 · 暖琥珀强调 #E2A176
+export const ttsLightColors: ThemeColors = {
+  primary: '#B4562E',
+  secondary: '#A39784',
+  background: '#FBF7F0',
+  surface: '#FFFDF9',
+  text: '#2C2620',
+  textSecondary: '#6E6457',
+  border: '#E8DCC9',
+  error: '#C0392B',
+  success: '#5E9E6E',
+  warning: '#B8862F',
+};
+
+export const ttsDarkColors: ThemeColors = {
+  primary: '#E2A176',
+  secondary: '#6E7789',
+  background: '#151920',
+  surface: '#202634',
+  text: '#ECE7DE',
+  textSecondary: '#A6ADBC',
+  border: '#2D3545',
+  error: '#F87171',
+  success: '#7BC08C',
+  warning: '#E8B25C',
+};
+
+export function getTtsTheme(isDark: boolean): Theme {
+  return {
+    dark: isDark,
+    colors: isDark ? ttsDarkColors : ttsLightColors,
+  };
+}
+
+// 主强调色上的前景色：浅色用乳白，深色琥珀上用深墨保证对比度
+export function getTtsOnPrimary(theme: Theme): string {
+  return theme.dark ? '#1D1610' : '#FFFFFF';
+}
+
 // Common spacing values
 export const spacing = {
   xs: 4,
