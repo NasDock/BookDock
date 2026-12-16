@@ -26,6 +26,7 @@ import { Audio } from 'expo-av';
 import { useTTSStore, useThemeStore } from '../stores';
 import { getTheme, spacing, fontSizes, borderRadius } from '../utils/theme';
 import { getApiClient } from '@bookdock/api-client';
+import { pickDefaultVoiceId } from '@bookdock/tts';
 import type { RootStackParamList } from '../navigation/types';
 import type { TTSVoice } from '@bookdock/api-client';
 
@@ -100,7 +101,11 @@ export function TTSReaderScreen() {
         if (voicesRes.success && voicesRes.data) {
           setAvailableVoices(voicesRes.data);
           if (voicesRes.data.length > 0 && !ttsStore.selectedVoice) {
-            ttsStore.setSelectedVoice(voicesRes.data[0]);
+            const defaultVoiceId = pickDefaultVoiceId(voicesRes.data);
+            const defaultVoice =
+              voicesRes.data.find((v) => v.id === defaultVoiceId) ||
+              voicesRes.data[0];
+            ttsStore.setSelectedVoice(defaultVoice);
           }
         }
       } catch {
