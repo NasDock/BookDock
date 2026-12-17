@@ -44,7 +44,7 @@ import TrackPlayer, {
 } from "react-native-track-player";
 import type { RootStackParamList } from "../navigation/types";
 import { getCoverImageUrl } from "../services/api";
-import { useTtsThemeStore, useTTSStore } from "../stores";
+import { useTTSStore, useThemeStore } from "../stores";
 import {
   borderRadius,
   fontSizes,
@@ -152,9 +152,9 @@ export function TTSScreen() {
   const route = useRoute<TTSScreenRouteProp>();
   const { book, source, currentChapter } = route.params;
 
-  // 听书播放器主题：浅色 / 深色（与桌面端同源令牌）
-  const ttsTheme = useTtsThemeStore((state) => state.ttsTheme);
-  const theme = getTtsTheme(ttsTheme === "dark");
+  // 听书播放器明暗跟随全局「外观」主题（浅色 / 深色 / 跟随系统）
+  const actualTheme = useThemeStore((state) => state.actualTheme);
+  const theme = getTtsTheme(actualTheme === "dark");
   const onPrimary = getTtsOnPrimary(theme);
   const ttsStore = useTTSStore();
 

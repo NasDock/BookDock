@@ -14,7 +14,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useThemeStore, useAuthStore, useReaderStore, useTTSStore, useTtsThemeStore } from '../stores';
+import { useThemeStore, useAuthStore, useReaderStore, useTTSStore } from '../stores';
 import { getTheme, spacing, fontSizes, borderRadius } from '../utils/theme';
 import { notificationService, fileSystemService } from '../services';
 import { getApiClient } from '@bookdock/api-client';
@@ -27,8 +27,6 @@ export function SettingsScreen() {
   const actualTheme = useThemeStore((state) => state.actualTheme);
   const themeMode = useThemeStore((state) => state.theme);
   const setThemeMode = useThemeStore((state) => state.setTheme);
-  const ttsTheme = useTtsThemeStore((state) => state.ttsTheme);
-  const setTtsTheme = useTtsThemeStore((state) => state.setTtsTheme);
   const { user, isVip, vipTier } = useAuthStore();
   const readerStore = useReaderStore();
   const ttsStore = useTTSStore();
@@ -37,7 +35,6 @@ export function SettingsScreen() {
   const [readingReminder, setReadingReminder] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [themeModalVisible, setThemeModalVisible] = useState(false);
-  const [ttsThemeModalVisible, setTtsThemeModalVisible] = useState(false);
   const [redeemingInternalTest, setRedeemingInternalTest] = useState(false);
 
   const theme = getTheme(actualTheme === 'dark');
@@ -261,16 +258,6 @@ export function SettingsScreen() {
             () => setThemeModalVisible(true)
           )}
           <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
-          {renderRow('headset-outline', '听书播放器主题',
-            <View style={styles.rowValueRow}>
-              <Text style={styles.rowValueText}>
-                {ttsTheme === 'dark' ? '深色' : '浅色'}
-              </Text>
-              <Ionicons name="chevron-forward" size={18} color={theme.colors.textSecondary} />
-            </View>,
-            () => setTtsThemeModalVisible(true)
-          )}
-          <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
           {renderRow('book-outline', '阅读设置',
             <View style={styles.rowValueRow}>
               <Text style={styles.rowValueText}>字体 {readerStore.fontSize}px · 行距 {readerStore.lineHeight}x</Text>
@@ -353,35 +340,9 @@ export function SettingsScreen() {
                 {themeMode === item.key && <Ionicons name="checkmark" size={22} color={theme.colors.primary} />}
               </TouchableOpacity>
             ))}
-          </View>
-        </Pressable>
-      </Modal>
-
-      {/* TTS Player Theme Modal */}
-      <Modal visible={ttsThemeModalVisible} transparent animationType="fade" onRequestClose={() => setTtsThemeModalVisible(false)}>
-        <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center' }} onPress={() => setTtsThemeModalVisible(false)}>
-          <View style={[styles.themeModal, { backgroundColor: theme.colors.surface }]}>
-            <Text style={[styles.themeModalTitle, { color: theme.colors.text }]}>选择听书播放器主题</Text>
-            {[
-              { key: 'light' as const, label: '浅色', desc: '暖纸白底 · 赭石强调', icon: 'sunny-outline' },
-              { key: 'dark' as const, label: '深色', desc: '墨夜深灰 · 暖琥珀强调', icon: 'moon-outline' },
-            ].map((item) => (
-              <TouchableOpacity
-                key={item.key}
-                style={[styles.themeOption, ttsTheme === item.key && { backgroundColor: theme.colors.primary + '20' }]}
-                onPress={() => {
-                  setTtsTheme(item.key);
-                  setTtsThemeModalVisible(false);
-                }}
-              >
-                <Ionicons name={item.icon as any} size={22} color={ttsTheme === item.key ? theme.colors.primary : theme.colors.text} />
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.themeOptionText, { color: ttsTheme === item.key ? theme.colors.primary : theme.colors.text }]}>{item.label}</Text>
-                  <Text style={{ fontSize: 11, color: theme.colors.textSecondary, marginTop: 1 }}>{item.desc}</Text>
-                </View>
-                {ttsTheme === item.key && <Ionicons name="checkmark" size={22} color={theme.colors.primary} />}
-              </TouchableOpacity>
-            ))}
+            <Text style={[styles.themeModalHint, { color: theme.colors.textSecondary }]}>
+              同时决定听书播放器的明暗风格
+            </Text>
           </View>
         </Pressable>
       </Modal>
@@ -494,6 +455,11 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     themeOptionText: {
       flex: 1,
       fontSize: fontSizes.md,
+    },
+    themeModalHint: {
+      fontSize: fontSizes.xs,
+      textAlign: 'center',
+      marginTop: spacing.xs,
     },
   });
 }

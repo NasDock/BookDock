@@ -18,10 +18,8 @@ import {
 import {
   ArrowLeft,
   BookOpen,
-  Check,
   Hand,
   HardDrive,
-  Headphones,
   Info,
   KeyRound,
   Lock,
@@ -37,44 +35,6 @@ import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuthStore, useThemeStore } from "../stores/authStore";
 import { useReaderStore as useReaderStore2 } from "../stores/themeStore";
-import {
-  TTS_THEME_IDS,
-  useTtsThemeStore,
-  type TtsPlayerTheme,
-} from "../stores/ttsThemeStore";
-
-// ==================== TTS Player Theme Presets ====================
-const TTS_THEME_PRESETS: Record<
-  TtsPlayerTheme,
-  {
-    label: string;
-    desc: string;
-    previewBg: string;
-    previewLine: string;
-    faint: string;
-    accent: string;
-    card: string;
-  }
-> = {
-  light: {
-    label: "浅色",
-    desc: "暖纸白底 · 赭石强调 · 悬浮播放条",
-    previewBg: "linear-gradient(180deg, #FBF7F0, #F6EEE3)",
-    previewLine: "#E8DCC9",
-    faint: "#A39784",
-    accent: "#B4562E",
-    card: "#FFFDF9",
-  },
-  dark: {
-    label: "深色",
-    desc: "墨夜深灰 · 暖琥珀强调 · 悬浮播放条",
-    previewBg: "linear-gradient(180deg, #151920, #10131A)",
-    previewLine: "#2D3545",
-    faint: "#6E7789",
-    accent: "#E2A176",
-    card: "#202634",
-  },
-};
 
 // ==================== Page Turn Mode ====================
 type PageTurnMode = "swipe" | "click" | "scroll";
@@ -366,8 +326,6 @@ function StorageSection() {
 export default function Settings() {
   const { user, logout, membership } = useAuth();
   const { theme, setTheme } = useThemeStore();
-  const { ttsTheme, setTtsTheme } = useTtsThemeStore();
-  const activeTtsTheme = TTS_THEME_IDS.includes(ttsTheme) ? ttsTheme : "light";
   const { isVip, vipTier, vipExpiresAt, refreshVipStatus } = useAuthStore();
   const readerConfig = useReaderStore2();
 
@@ -661,115 +619,10 @@ export default function Settings() {
                   "跟随系统",
                 )}
               </div>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
+                同时决定听书播放器的明暗风格，切换后立即生效。
+              </p>
             </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* TTS Player Theme Section */}
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            <span className="inline-flex items-center gap-1">
-              <Headphones className="w-5 h-5" /> 听书播放器主题
-            </span>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
-            选择听书页面的明暗风格，桌面端与移动端共用同一套主题，点击立即生效。
-          </p>
-          <div className="grid grid-cols-2 gap-3">
-            {TTS_THEME_IDS.map((id) => {
-              const info = TTS_THEME_PRESETS[id];
-              const active = activeTtsTheme === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setTtsTheme(id)}
-                  aria-pressed={active}
-                  className={`text-left rounded-xl border p-2 transition-all ${
-                    active
-                      ? "border-blue-500 ring-2 ring-blue-500/40 bg-blue-50/50 dark:bg-blue-900/20"
-                      : "border-gray-200 dark:border-gray-700 hover:border-blue-300 dark:hover:border-blue-600 hover:bg-gray-50 dark:hover:bg-gray-800/60"
-                  }`}
-                >
-                  {/* 迷你播放器预览 */}
-                  <div
-                    className="relative h-[92px] rounded-lg overflow-hidden border mb-2 p-2 flex flex-col"
-                    style={{
-                      background: info.previewBg,
-                      borderColor: info.previewLine,
-                    }}
-                  >
-                    <div className="flex items-center gap-1 mb-1.5">
-                      <span
-                        className="h-1.5 w-9 rounded-full"
-                        style={{ background: info.faint, opacity: 0.8 }}
-                      />
-                      <span
-                        className="ml-auto h-1.5 w-5 rounded-full"
-                        style={{ background: info.faint, opacity: 0.5 }}
-                      />
-                    </div>
-                    <div className="flex-1 space-y-1">
-                      <div
-                        className="h-1.5 w-11/12 rounded-full"
-                        style={{ background: info.faint, opacity: 0.5 }}
-                      />
-                      <div
-                        className="h-1.5 w-4/5 rounded-full"
-                        style={{ background: info.accent, opacity: 0.85 }}
-                      />
-                      <div
-                        className="h-1.5 w-10/12 rounded-full"
-                        style={{ background: info.faint, opacity: 0.5 }}
-                      />
-                    </div>
-                    <div
-                      className="flex items-center gap-1.5 rounded-lg px-1.5 py-1"
-                      style={{
-                        background: info.card,
-                        border: `1px solid ${info.previewLine}`,
-                      }}
-                    >
-                      <span
-                        className="w-3 h-3 rounded-full shrink-0"
-                        style={{ background: info.accent }}
-                      />
-                      <div
-                        className="flex-1 h-1 rounded-full overflow-hidden"
-                        style={{ background: info.previewLine }}
-                      >
-                        <div
-                          className="h-full w-1/3 rounded-full"
-                          style={{ background: info.accent }}
-                        />
-                      </div>
-                      <span
-                        className="w-3.5 h-3.5 rounded-full shrink-0"
-                        style={{ background: info.accent }}
-                      />
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-sm font-medium text-gray-900 dark:text-white">
-                      {info.label}
-                    </span>
-                    {active && (
-                      <span className="inline-flex items-center gap-0.5 text-[11px] text-blue-500 shrink-0">
-                        <Check className="w-3.5 h-3.5" />
-                        已选
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-1 text-[11px] leading-snug text-gray-500 dark:text-gray-400">
-                    {info.desc}
-                  </p>
-                </button>
-              );
-            })}
           </div>
         </CardContent>
       </Card>
