@@ -22,6 +22,8 @@ export type RootStackParamList = {
   MemberPaymentSuccess: undefined;
   SourceManage: undefined;
   Settings: undefined;
+  ReaderSettings: undefined;
+  TTSSettings: undefined;
   ApiTokens: undefined;
   AdminUsers: undefined;
   CollectionDetail: { collectionId: string };

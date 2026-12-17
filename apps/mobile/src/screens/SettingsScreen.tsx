@@ -263,7 +263,7 @@ export function SettingsScreen() {
               <Text style={styles.rowValueText}>字体 {readerStore.fontSize}px · 行距 {readerStore.lineHeight}x</Text>
               <Ionicons name="chevron-forward" size={18} color={theme.colors.textSecondary} />
             </View>,
-            () => {}
+            () => navigation.navigate('ReaderSettings')
           )}
           <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
           {renderRow('volume-high-outline', '语音朗读设置',
@@ -271,7 +271,7 @@ export function SettingsScreen() {
               <Text style={styles.rowValueText}>语速 {ttsStore.playbackRate}x</Text>
               <Ionicons name="chevron-forward" size={18} color={theme.colors.textSecondary} />
             </View>,
-            () => {}
+            () => navigation.navigate('TTSSettings')
           )}
         </>
       )}

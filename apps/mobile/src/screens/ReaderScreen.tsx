@@ -28,6 +28,7 @@ import { useReaderStore, useThemeStore, useLibraryStore, useAuthStore } from '..
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getTheme, spacing, fontSizes, borderRadius } from '../utils/theme';
 import { setNavigationBarAuto } from '../utils/navigationBar';
+import { FONT_OPTIONS, READER_THEMES } from '../utils/readerConfig';
 import { getApiClient } from '@bookdock/api-client';
 import type { ReaderPosition } from '@bookdock/ebook-reader';
 import type { RootStackParamList } from '../navigation/types';
@@ -188,18 +189,6 @@ interface ReaderConfig {
   theme: 'light' | 'dark' | 'sepia';
   fontFamily: string;
 }
-
-const READER_THEMES = [
-  { key: 'light' as const, label: '浅色', bg: '#ffffff', text: '#1a1a1a', barBg: '#ffffff', barText: '#1a1a1a', border: '#e5e5e5' },
-  { key: 'dark' as const, label: '深色', bg: '#1a1a1a', text: '#e0e0e0', barBg: '#1a1a1a', barText: '#e0e0e0', border: '#333333' },
-  { key: 'sepia' as const, label: '护眼', bg: '#f4ecd8', text: '#5c4b37', barBg: '#f4ecd8', barText: '#5c4b37', border: '#d4c4a8' },
-];
-
-const FONT_OPTIONS = [
-  { label: '系统默认', value: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' },
-  { label: '衬线体', value: 'Georgia, "Noto Serif SC", serif' },
-  { label: '黑体', value: '"Noto Sans SC", "PingFang SC", sans-serif' },
-];
 
 // Generate HTML for PDF.js viewer
 // pdfDataUrl is a data URL like "data:application/pdf;base64,JVBERi0x..."
