@@ -75,6 +75,7 @@ export struct BookDetailScreen {
   @State private newCollectionName: string = '';
   @State private addingCollectionId: string | null = null;
   @State private showMoreMenu: boolean = false;
+  private favoritePending: boolean = false;
   // 横屏:封面放左、信息放右(对齐 mobile isLandscape 分支)
   @State private isLandscape: boolean = false;
   private orientationListener: mediaquery.MediaQueryListener | null = null;
@@ -179,17 +180,26 @@ export struct BookDetailScreen {
   }
 
   private async handleToggleFavorite(): Promise<void> {
+    if (this.favoritePending) {
+      return;
+    }
+    this.favoritePending = true;
     try {
       const api = getApiClient();
-      if (this.isFavorite) {
-        await api.removeFavorite(this.book.id);
-        this.isFavorite = false;
+      const res: ApiResponse<void> = this.isFavorite
+        ? await api.removeFavorite(this.book.id)
+        : await api.addFavorite(this.book.id);
+      if (res.success) {
+        const next: boolean = !this.isFavorite;
+        this.isFavorite = next;
+        promptAction.showToast({ message: next ? '已收藏' : '已取消收藏', duration: 1500 });
       } else {
-        await api.addFavorite(this.book.id);
-        this.isFavorite = true;
+        promptAction.showToast({ message: res.message || res.error || '操作失败', duration: 1500 });
       }
     } catch {
       promptAction.showToast({ message: '操作失败', duration: 1500 });
+    } finally {
+      this.favoritePending = false;
     }
   }
 
@@ -607,6 +617,23 @@ export struct BookDetailScreen {
       .justifyContent(FlexAlign.Center)
       .onClick((): void => {
         this.handleRead();
+      })
+
+      Row() {
+        AppIcon({
+          kind: this.isFavorite ? AppIconKind.Heart : AppIconKind.HeartOutline,
+          iconSize: 18,
+          iconColor: this.isFavorite ? this.themeError : this.themeText
+        })
+      }
+      .width(48)
+      .height(44)
+      .backgroundColor(this.isFavorite ? this.themeBg : this.themeSurface)
+      .border({ width: 1, color: this.isFavorite ? this.themeError : this.themeBorder })
+      .borderRadius(borderRadius.md)
+      .justifyContent(FlexAlign.Center)
+      .onClick((): void => {
+        void this.handleToggleFavorite();
       })
 
       Row() {
@@ -1039,27 +1066,6 @@ export struct BookDetailScreen {
 
       // 顶部下拉菜单
       Column() {
-        // 收藏
-        Row({ space: spacing.md }) {
-          AppIcon({
-            kind: this.isFavorite ? AppIconKind.Heart : AppIconKind.HeartOutline,
-            iconSize: 20,
-            iconColor: this.isFavorite ? this.themeError : this.themeText
-          })
-          Text(this.isFavorite ? '取消收藏' : '收藏')
-            .fontSize(fontSizes.md)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.themeText)
-        }
-        .width('100%')
-        .padding({ top: spacing.md, bottom: spacing.md, left: spacing.lg, right: spacing.lg })
-        .onClick((): void => {
-          this.showMoreMenu = false;
-          void this.handleToggleFavorite();
-        })
-
-        Divider().color(this.themeBorder).margin({ left: spacing.lg, right: spacing.lg })
-
         // 查看笔记
         Row({ space: spacing.md }) {
           AppIcon({ kind: AppIconKind.DocText, iconSize: 20, iconColor: this.themeText })

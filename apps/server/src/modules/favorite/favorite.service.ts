@@ -1,4 +1,4 @@
-import { Injectable, Inject, NotFoundException, ConflictException } from '@nestjs/common';
+import { Injectable, Inject, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { PRISMA_CLIENT } from '../../config/database.module';
 
@@ -40,21 +40,24 @@ export class FavoriteService {
   }
 
   async addFavorite(userId: string, bookId: string) {
-    const book = await this.prisma.book.findUnique({ where: { id: bookId } });
-    if (!book) throw new NotFoundException('Book not found');
-    try {
-      await this.prisma.favorite.create({
-        data: { userId, bookId },
-      });
-    } catch {
-      throw new ConflictException('Book already in favorites');
+    if (!bookId || typeof bookId !== 'string') {
+      throw new BadRequestException('bookId is required');
     }
+    const book = await this.prisma.book.findUnique({ where: { id: bookId } });
+    if (!book || book.isDeleted) throw new NotFoundException('Book not found');
+    // 幂等：重复收藏（含多端状态不同步、并发双击）视为成功
+    await this.prisma.favorite.upsert({
+      where: { userId_bookId: { userId, bookId } },
+      update: {},
+      create: { userId, bookId },
+    });
     return { message: 'Added to favorites' };
   }
 
   async removeFavorite(userId: string, bookId: string) {
-    await this.prisma.favorite.delete({
-      where: { userId_bookId: { userId, bookId } },
+    // 幂等：未收藏时取消收藏同样视为成功，避免 500
+    await this.prisma.favorite.deleteMany({
+      where: { userId, bookId },
     });
     return { message: 'Removed from favorites' };
   }

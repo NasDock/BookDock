@@ -51,6 +51,9 @@ export struct MainTabNavigator {
   // ─── MiniPlayer 显隐控制 ─────────────────────────────────────────
   @State private showMiniPlayer: boolean = false;
   @State private currentRouteName: string = '';
+  // 切回「我的」Tab 或从详情页返回时递增，通知 ProfileScreen 刷新收藏等列表
+  @State private profileRefreshTick: number = 0;
+  private lastTopRouteName: string = '';
   private routePollTimerId: number = -1;
 
   private authStore: AuthStore = AuthStore.shared();
@@ -98,6 +101,15 @@ export struct MainTabNavigator {
     const names: string[] = getNavStack().getAllPathName();
     const top: string = names.length > 0 ? names[names.length - 1] : '';
     this.currentRouteName = top;
+
+    // 1.5 从详情页等子页面返回主 Tab 且当前停留在「我的」时刷新个人页数据
+    if (top !== this.lastTopRouteName) {
+      const backToMain: boolean = top === '' && this.lastTopRouteName !== '';
+      this.lastTopRouteName = top;
+      if (backToMain && this.activeTabIndex === 2) {
+        this.profileRefreshTick += 1;
+      }
+    }
 
     // 2. 仅在自带完整播控的听书页(TTS 详情页 / TTS阅读页)隐藏；其余页面(含阅读器/设置等)全局展示
     const hideRoutes: string[] = [RouteName.TTS_SCREEN, RouteName.TTS_READER];
@@ -269,12 +281,15 @@ export struct MainTabNavigator {
           .tabBar(this.TabBar(1, '书仓', AppIconKind.Library))
 
           TabContent() {
-            ProfileScreen()
+            ProfileScreen({ refreshTick: this.profileRefreshTick })
           }
           .tabBar(this.TabBar(2, '我的', AppIconKind.Person))
         }
         .onChange((idx: number): void => {
           this.activeTabIndex = idx;
+          if (idx === 2) {
+            this.profileRefreshTick += 1;
+          }
         })
         .barMode(BarMode.Fixed)
         .barWidth('100%')
