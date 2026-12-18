@@ -1,33 +1,16 @@
-import type { JSX } from 'react';
-import {
-  BottomTabBar,
-  createBottomTabNavigator,
-  type BottomTabBarProps,
-} from '@react-navigation/bottom-tabs';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
 import { View } from 'react-native';
 import { LibraryScreen } from '../screens/LibraryScreen';
 import { RecommendScreen } from '../screens/RecommendScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
-import { TTSMiniPlayer } from '../components/TTSMiniPlayer';
 import { useThemeStore } from '../stores';
 import { getTheme } from '../utils/theme';
 import type { MainTabParamList } from './types';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
-/**
- * 把 mini 播放器挂在 tab bar 容器内部、贴着 tab bar 顶部显示。
- * 这样它的定位基准就是实际 tab bar 高度(含 iOS 安全区),不会盖住 tab 图标。
- */
-function TabBarWithMiniPlayer(props: BottomTabBarProps) {
-  return (
-    <View style={{ position: 'relative' }}>
-      <BottomTabBar {...props} />
-      <TTSMiniPlayer />
-    </View>
-  );
-}
+// 全局 TTS mini 播放器已提升到 RootNavigator，在任意页面（含本 Tab 页）持续展示
 
 export function MainTabNavigator() {
   const actualTheme = useThemeStore((state) => state.actualTheme);
@@ -36,7 +19,6 @@ export function MainTabNavigator() {
   return (
     <View style={{ flex: 1 }}>
       <Tab.Navigator
-        tabBar={(props) => <TabBarWithMiniPlayer {...props} />}
         screenOptions={{
           tabBarActiveTintColor: theme.colors.primary,
           tabBarInactiveTintColor: theme.colors.textSecondary,

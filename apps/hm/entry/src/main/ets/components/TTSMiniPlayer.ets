@@ -1,5 +1,5 @@
 // [API 23+] components/TTSMiniPlayer.ets — 全局底部 TTS 迷你播放器
-// 显隐由 MainTabNavigator 控制：阅读/TTS/设置页始终隐藏，其他页有播放才显示。
+// 显隐由 MainTabNavigator 控制：仅在听书页自身隐藏，其他页面有播放/暂停状态时全局显示。
 // 数据联动 TTSPlayer 单例：封面/书名/章节/播放暂停/进度条/上下段。
 import { promptAction } from '@kit.ArkUI';
 import { ThemeStore, spacing, fontSizes, borderRadius } from '../theme/Theme';
