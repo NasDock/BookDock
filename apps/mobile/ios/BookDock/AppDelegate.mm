@@ -3,6 +3,15 @@
 #import <React/RCTBundleURLProvider.h>
 #import <React/RCTLinkingManager.h>
 
+@interface RCTAppDelegate (BookDockSceneWindow)
+- (void)loadReactNativeWindow:(NSDictionary *)launchOptions;
+@end
+
+@interface AppDelegate ()
+@property (nonatomic, strong) UIWindowScene *pendingWindowScene;
+- (void)attachWindowToScene:(UIWindowScene *)windowScene;
+@end
+
 @implementation AppDelegate
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
@@ -13,7 +22,26 @@
   // They will be passed down to the ViewController used by React Native.
   self.initialProps = @{};
 
-  return [super application:application didFinishLaunchingWithOptions:launchOptions];
+  self.automaticallyLoadReactNativeWindow = NO;
+  BOOL result = [super application:application didFinishLaunchingWithOptions:launchOptions];
+
+  // Scene lifecycle: create the RN window only after the root view factory exists,
+  // then attach it to the connected window scene (created before or after this call).
+  if (!self.window) {
+    [self loadReactNativeWindow:launchOptions ?: @{}];
+  }
+  AppDelegate *shared = (AppDelegate *)UIApplication.sharedApplication.delegate;
+  if (shared.pendingWindowScene && shared.window) {
+    [shared attachWindowToScene:shared.pendingWindowScene];
+  }
+  return result;
+}
+
+- (void)attachWindowToScene:(UIWindowScene *)windowScene
+{
+  self.window.frame = windowScene.coordinateSpace.bounds;
+  self.window.windowScene = windowScene;
+  [self.window makeKeyAndVisible];
 }
 
 - (NSURL *)sourceURLForBridge:(RCTBridge *)bridge
@@ -57,6 +85,29 @@
 - (void)application:(UIApplication *)application didReceiveRemoteNotification:(NSDictionary *)userInfo fetchCompletionHandler:(void (^)(UIBackgroundFetchResult))completionHandler
 {
   return [super application:application didReceiveRemoteNotification:userInfo fetchCompletionHandler:completionHandler];
+}
+
+
+// UIScene lifecycle support (required for apps built with iOS 26+ SDK)
+- (UISceneConfiguration *)application:(UIApplication *)application configurationForConnectingSceneSession:(UISceneSession *)connectingSceneSession options:(UISceneConnectionOptions *)options API_AVAILABLE(ios(13.0))
+{
+  UISceneConfiguration *configuration = [[UISceneConfiguration alloc] initWithName:@"Default Configuration" sessionRole:connectingSceneSession.role];
+  configuration.delegateClass = [AppDelegate class];
+  return configuration;
+}
+
+- (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)connectionOptions API_AVAILABLE(ios(13.0))
+{
+  // UIKit instantiates a separate delegate instance for the scene (delegateClass).
+  // The RN window lives on the UIApplication delegate, so attach through it.
+  AppDelegate *appDelegate = (AppDelegate *)UIApplication.sharedApplication.delegate;
+  if ([scene isKindOfClass:[UIWindowScene class]] && [appDelegate isKindOfClass:[AppDelegate class]]) {
+    UIWindowScene *windowScene = (UIWindowScene *)scene;
+    appDelegate.pendingWindowScene = windowScene;
+    if (appDelegate.window) {
+      [appDelegate attachWindowToScene:windowScene];
+    }
+  }
 }
 
 @end
