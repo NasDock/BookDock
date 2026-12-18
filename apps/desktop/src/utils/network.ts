@@ -11,7 +11,45 @@ export interface ServerConfig {
 
 const STORAGE_KEY = 'bookdock_server_config';
 const ACTIVE_SERVER_KEY = 'bookdock_server_address';
-const DEFAULT_API_BASE_URL = 'http://localhost:8088/api';
+const LOCAL_API_BASE_URL = 'http://localhost:8088/api';
+
+function isLoopbackHost(hostname: string): boolean {
+  return (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '::1' ||
+    hostname === '[::1]'
+  );
+}
+
+/** 判断当前是否运行在桌面壳（Tauri / Electron）中 */
+function isDesktopRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  return '__TAURI_INTERNALS__' in window || !!(window as any).electron;
+}
+
+/**
+ * 默认 API 地址：
+ * - Web / PWA：由服务端同源托管，默认走 `${location.origin}/api`（本机 loopback 开发除外），
+ *   避免把用户电脑的 localhost 当成 NAS 后端。
+ * - 桌面端（Tauri / Electron）与本地开发：回退到 http://localhost:8088/api。
+ */
+export function getDefaultApiBaseUrl(): string {
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.location !== 'undefined' &&
+    !isDesktopRuntime()
+  ) {
+    const { protocol, hostname, origin } = window.location;
+    if (
+      (protocol === 'http:' || protocol === 'https:') &&
+      !isLoopbackHost(hostname)
+    ) {
+      return toApiBaseUrl(origin);
+    }
+  }
+  return LOCAL_API_BASE_URL;
+}
 
 export function toApiBaseUrl(address: string): string {
   const trimmed = address.trim().replace(/\/+$/, '');
@@ -165,7 +203,7 @@ export function setActiveServerAddress(address: string): void {
   localStorage.setItem(ACTIVE_SERVER_KEY, toApiBaseUrl(address));
 }
 
-export function getSavedApiBaseUrl(fallback = DEFAULT_API_BASE_URL): string {
+export function getSavedApiBaseUrl(fallback = getDefaultApiBaseUrl()): string {
   const activeAddress = getActiveServerAddress();
   if (activeAddress) return toApiBaseUrl(activeAddress);
 

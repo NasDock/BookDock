@@ -3,11 +3,13 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import { initTauriBridge } from './desktop/tauriBridge';
-import { getSavedApiBaseUrl } from './utils/network';
+import { getDefaultApiBaseUrl, getSavedApiBaseUrl } from './utils/network';
 
 // Initialize API Client for both Web and Desktop
 initApiClient({
-  baseURL: getSavedApiBaseUrl(import.meta.env.VITE_API_BASE_URL || 'http://localhost:8088/api'),
+  baseURL: getSavedApiBaseUrl(
+    import.meta.env.VITE_API_BASE_URL || getDefaultApiBaseUrl(),
+  ),
   getAuthToken: () => localStorage.getItem('bookdock_auth_token'),
 });
 
