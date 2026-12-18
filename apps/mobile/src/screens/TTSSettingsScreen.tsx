@@ -44,26 +44,42 @@ export function TTSSettingsScreen() {
   const [loadingProviders, setLoadingProviders] = useState(true);
   const [loadingVoices, setLoadingVoices] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
+
+  const handleRetry = useCallback(() => {
+    setErrorMessage(null);
+    setRetryTick((n) => n + 1);
+  }, []);
 
   // 加载 TTS 服务商列表，并在已保存的服务商不可用时回退到第一个已启用的服务商
   useEffect(() => {
     let cancelled = false;
+    setLoadingProviders(true);
     (async () => {
       try {
         const res = await getApiClient().getTtsProviders();
         if (cancelled) return;
-        const list = res.success && res.data ? res.data.providers : [];
+        const list =
+          res.success && res.data && Array.isArray(res.data.providers)
+            ? res.data.providers
+            : [];
         setProviders(list);
         if (list.length > 0) {
           const enabled = list.filter((p) => p.enabled);
           const current = useTTSStore.getState().selectedProvider || 'edge';
-          if (!enabled.some((p) => p.name === current)) {
+          if (enabled.length > 0 && !enabled.some((p) => p.name === current)) {
             const fallback = enabled[0]?.name || 'edge';
             useTTSStore.getState().setSelectedProvider(fallback);
           }
         }
-      } catch {
-        if (!cancelled) setErrorMessage('加载 TTS 服务商失败，请检查网络或后端服务');
+      } catch (err) {
+        if (!cancelled) {
+          setErrorMessage(
+            (err as Error)?.message
+              ? `加载 TTS 服务商失败：${(err as Error).message}`
+              : '加载 TTS 服务商失败，请检查网络或后端服务',
+          );
+        }
       } finally {
         if (!cancelled) setLoadingProviders(false);
       }
@@ -71,7 +87,7 @@ export function TTSSettingsScreen() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [retryTick]);
 
   // 服务商变化时重新加载音色列表，并在当前音色失效时选择默认音色
   useEffect(() => {
@@ -81,7 +97,12 @@ export function TTSSettingsScreen() {
       try {
         const res = await getApiClient().getVoices(provider);
         if (cancelled) return;
-        const list = res.success && res.data ? res.data : [];
+        if (!res.success) {
+          setVoices([]);
+          setErrorMessage(res.error || '加载音色列表失败，请稍后重试');
+          return;
+        }
+        const list = Array.isArray(res.data) ? res.data : [];
         setVoices(list);
         const current = useTTSStore.getState().selectedVoice;
         if (!current || !list.some((v) => v.id === current.id)) {
@@ -90,10 +111,14 @@ export function TTSSettingsScreen() {
           useTTSStore.getState().setSelectedVoice(defaultVoice);
         }
         setErrorMessage(null);
-      } catch {
+      } catch (err) {
         if (!cancelled) {
           setVoices([]);
-          setErrorMessage('加载音色列表失败，请稍后重试');
+          setErrorMessage(
+            (err as Error)?.message
+              ? `加载音色列表失败：${(err as Error).message}`
+              : '加载音色列表失败，请稍后重试',
+          );
         }
       } finally {
         if (!cancelled) setLoadingVoices(false);
@@ -102,7 +127,7 @@ export function TTSSettingsScreen() {
     return () => {
       cancelled = true;
     };
-  }, [provider]);
+  }, [provider, retryTick]);
 
   const handleProviderChange = useCallback((name: string) => {
     if (name === provider) return;
@@ -142,6 +167,9 @@ export function TTSSettingsScreen() {
         {errorMessage && (
           <View style={styles.errorBox}>
             <Text style={styles.errorText}>{errorMessage}</Text>
+            <TouchableOpacity style={styles.retryBtn} onPress={handleRetry}>
+              <Text style={styles.retryBtnText}>重试</Text>
+            </TouchableOpacity>
           </View>
         )}
 
@@ -189,9 +217,14 @@ export function TTSSettingsScreen() {
           {loadingVoices ? (
             <ActivityIndicator color={theme.colors.primary} style={styles.loading} />
           ) : displayVoices.length === 0 ? (
-            <Text style={styles.emptyText}>
-              暂无可用音色，请检查后端 TTS 服务是否正常
-            </Text>
+            <View style={styles.emptyRow}>
+              <Text style={styles.emptyText}>
+                暂无可用音色，请检查后端 TTS 服务是否正常
+              </Text>
+              <TouchableOpacity style={styles.retryBtn} onPress={handleRetry}>
+                <Text style={styles.retryBtnText}>重新加载</Text>
+              </TouchableOpacity>
+            </View>
           ) : (
             displayVoices.map((voice) => {
               const active = selectedVoice?.id === voice.id;
@@ -288,10 +321,34 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       borderRadius: borderRadius.md,
       padding: spacing.sm,
       marginBottom: spacing.md,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
     },
     errorText: {
+      flex: 1,
       fontSize: fontSizes.sm,
       color: theme.colors.error,
+    },
+    retryBtn: {
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs,
+      borderRadius: borderRadius.md,
+      borderWidth: 1,
+      borderColor: theme.colors.primary,
+    },
+    retryBtnText: {
+      fontSize: fontSizes.sm,
+      color: theme.colors.primary,
+      fontWeight: '600',
+    },
+    emptyRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+      paddingVertical: spacing.sm,
     },
     card: {
       backgroundColor: theme.colors.surface,

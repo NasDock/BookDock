@@ -17,7 +17,7 @@ import {
 } from "@bookdock/api-client";
 import { pickDefaultVoiceId } from "@bookdock/tts";
 import { Ionicons } from "@expo/vector-icons";
-import { RouteProp, useNavigation, useRoute } from "@react-navigation/native";
+import { RouteProp, useIsFocused, useNavigation, useRoute } from "@react-navigation/native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -242,14 +242,42 @@ export function TTSScreen() {
 
   const styles = useMemo(() => createStyles(theme), [theme]);
 
+  // 当前听书页是否处于聚焦状态：只有聚焦时才处理播放事件，
+  // 避免与全局 mini 播放器的监听同时触发导致跳段重复/竞态。
+  const isFocused = useIsFocused();
+  const isFocusedRef = useRef(isFocused);
+  useEffect(() => {
+    isFocusedRef.current = isFocused;
+  }, [isFocused]);
+
   // ── Setup TrackPlayer on mount ───────────────────────────────────────
   useEffect(() => {
     let cancelled = false;
+    const initial = useTTSStore.getState();
+    const sameActive =
+      initial.currentBookId === book.id &&
+      initial.paragraphs.length > 0 &&
+      (initial.state === "playing" ||
+        initial.state === "paused" ||
+        initial.state === "loading");
+    // 切到另一本书时先清空旧书播放状态（同步执行，避免和加载流程竞态）
+    if (
+      !sameActive &&
+      initial.currentBookId &&
+      initial.currentBookId !== book.id
+    ) {
+      initial.reset();
+    }
+
     (async () => {
       try {
         await TrackPlayer.setupPlayer({
           autoHandleInterruptions: true,
         });
+      } catch {
+        // Player may already be set up
+      }
+      try {
         await TrackPlayer.updateOptions({
           capabilities: [
             Capability.Play,
@@ -268,34 +296,92 @@ export function TTSScreen() {
           ],
           progressUpdateEventInterval: 1,
         });
-        // Only reset if nothing is playing (avoid interrupting playback from mini player)
-        if (ttsStore.state !== "playing") {
+      } catch {
+        // ignore option update errors
+      }
+      if (cancelled) return;
+      // 同书正在播放/暂停时（从 mini 播放器返回）保留当前音频队列，不重置
+      if (!sameActive) {
+        try {
           await TrackPlayer.reset();
+        } catch {
+          // ignore reset errors
         }
-      } catch (e) {
-        // Player may already be set up
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [book.id]);
 
   // ── Load providers + voices + chapter content ──────────────────────
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      // If already playing this book (expanding from mini player), skip reload
-      if (
-        ttsStore.currentBookId === book.id &&
-        ttsStore.paragraphs.length > 0 &&
-        ttsStore.state === "playing"
-      ) {
-        console.log("[TTSScreen] Already playing this book, skipping reload");
-        setLoading(false);
-        return;
+
+    // 从 mini 播放器返回：同一本书仍在播放/暂停中，沿用全局播放实例与 store 数据，
+    // 只补充章节/服务商/音色等页面元数据，不重置 TrackPlayer、不重新加载章节。
+    const existing = useTTSStore.getState();
+    const isResumingExisting =
+      existing.currentBookId === book.id &&
+      existing.paragraphs.length > 0 &&
+      (existing.state === "playing" ||
+        existing.state === "paused" ||
+        existing.state === "loading");
+    if (isResumingExisting) {
+      console.log("[TTSScreen] Resuming existing playback, skip reload");
+      setLoading(false);
+      setLoadError(null);
+      existing.setCurrentBookData(book);
+      if (existing.chapters.length > 0) {
+        setChapters(existing.chapters);
+        chaptersRef.current = existing.chapters;
+      }
+      if (existing.selectedProvider) {
+        setProvider(existing.selectedProvider);
+      }
+      if (existing.selectedVoice?.id) {
+        setVoiceId(existing.selectedVoice.id);
+      }
+      if (existing.availableVoices.length > 0) {
+        setVoices(existing.availableVoices);
       }
 
+      (async () => {
+        try {
+          const apiClient = getApiClient();
+          const provRes = await apiClient.getTtsProviders();
+          if (cancelled) return;
+          const ps = (provRes.success && provRes.data?.providers) || [];
+          if (ps.length) setProviders(ps);
+          if (existing.chapters.length === 0) {
+            const chRes = await apiClient.getChapters(book.id);
+            if (cancelled) return;
+            if (chRes.success && chRes.data?.length) {
+              setChapters(chRes.data);
+              chaptersRef.current = chRes.data;
+              existing.setChapters(chRes.data);
+            }
+          }
+          const activeProvider =
+            existing.selectedProvider || provider || "edge";
+          const vRes = await apiClient.getVoices(activeProvider);
+          if (cancelled) return;
+          const vs = (vRes.success && vRes.data) || [];
+          if (vs.length) {
+            setVoices(vs);
+            existing.setAvailableVoices(vs);
+          }
+        } catch {
+          // 元数据刷新失败不影响当前播放
+        }
+      })();
+
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    (async () => {
       setLoading(true);
       setLoadError(null);
       try {
@@ -324,6 +410,7 @@ export function TTSScreen() {
         if (cancelled) return;
         const vs = (vRes.success && vRes.data) || [];
         setVoices(vs);
+        ttsStore.setAvailableVoices(vs);
         // 默认音色优先云扬·陆(zh-CN-YunyangNeural)，不能直接取 vs[0]：
         // Edge 返回的音色列表里 zh-HK（粤语）排在最前面。
         const effectiveVoiceId = voiceId || pickDefaultVoiceId(vs);
@@ -414,6 +501,7 @@ export function TTSScreen() {
         if (cancelled) return;
         const vs = (vRes.success && vRes.data) || [];
         setVoices(vs);
+        ttsStore.setAvailableVoices(vs);
         if (!vs.find((v) => v.id === voiceId)) {
           setVoiceId(pickDefaultVoiceId(vs));
         }
@@ -462,6 +550,8 @@ export function TTSScreen() {
     const sub = TrackPlayer.addEventListener(
       Event.PlaybackQueueEnded,
       async () => {
+        // 页面未聚焦时由全局 mini 播放器接管自动续播，避免双重触发
+        if (!isFocusedRef.current) return;
         console.log("[TTSScreen] Queue ended");
         const nextIdx = currentParagraph + 1;
         if (nextIdx < paragraphs.length) {
@@ -495,6 +585,7 @@ export function TTSScreen() {
     const sub = TrackPlayer.addEventListener(
       Event.PlaybackTrackChanged,
       async (event) => {
+        if (!isFocusedRef.current) return;
         // event.nextTrack is the new track index
         // When user clicks "next" in system UI, we need to update currentParagraph
         if (event.nextTrack !== undefined && event.nextTrack !== null) {
@@ -1556,7 +1647,10 @@ export function TTSScreen() {
                       <TouchableOpacity
                         key={p.name}
                         disabled={!p.enabled}
-                        onPress={() => setProvider(p.name)}
+                        onPress={() => {
+                          setProvider(p.name);
+                          ttsStore.setSelectedProvider(p.name);
+                        }}
                         style={[
                           styles.chip,
                           {

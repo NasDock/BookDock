@@ -16,8 +16,10 @@ import {
   Modal,
   Pressable,
   FlatList,
+  Platform,
   useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import TrackPlayer, { Event, usePlaybackState, useProgress } from 'react-native-track-player';
 import { useTTSStore, useThemeStore } from '../stores';
 import { getTtsTheme, spacing, fontSizes, borderRadius } from '../utils/theme';
@@ -25,13 +27,30 @@ import { getCoverImageUrl } from '../services/api';
 import type { RootStackParamList } from '../navigation/types';
 import { synthesizeParagraphAudio, playParagraphAudio } from '../services/ttsAudio';
 
-export function TTSMiniPlayer() {
+interface TTSMiniPlayerProps {
+  /** 根导航栈当前顶层路由名，用于全局定位与在听书页隐藏 */
+  topRouteName?: string;
+}
+
+export function TTSMiniPlayer({ topRouteName }: TTSMiniPlayerProps) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const ttsStore = useTTSStore();
   const actualTheme = useThemeStore((state) => state.actualTheme);
   const theme = getTtsTheme(actualTheme === 'dark');
   const { width: screenWidth } = useWindowDimensions();
   const isWide = screenWidth > 600;
+  const insets = useSafeAreaInsets();
+
+  // 底部 Tab 高度与 React Navigation BottomTabBar 默认计算保持一致
+  const tabBarHeight =
+    49 + (Platform.OS === 'ios' ? Math.max(insets.bottom - 4, 0) : insets.bottom);
+  // Main Tab 页贴着 tab bar 上方；阅读页避开底部阅读工具栏；其他页面浮在底部安全区上方
+  const bottomOffset =
+    topRouteName === 'Main'
+      ? tabBarHeight
+      : topRouteName === 'Reader'
+        ? insets.bottom + 56
+        : insets.bottom + spacing.sm;
 
   const playbackState = usePlaybackState();
   const progress = useProgress();
@@ -48,40 +67,47 @@ export function TTSMiniPlayer() {
 
   const styles = useMemo(() => createStyles(theme), [theme]);
 
-  // Auto-advance paragraph when queue ends (mini player mode)
+  // Auto-advance paragraph when queue ends (mini player mode).
+  // 听书页处于顶层时由 TTSScreen 自己处理续播，这里跳过避免双重触发。
   useEffect(() => {
+    if (topRouteName === 'TTSScreen') {
+      return;
+    }
     const sub = TrackPlayer.addEventListener(Event.PlaybackQueueEnded, async () => {
+      const s = useTTSStore.getState();
+      const paragraphs = s.paragraphs;
+      const book = s.currentBook;
+      if (!book || paragraphs.length === 0) return;
       console.log('[TTSMiniPlayer] Queue ended, auto-advancing');
-      const nextIdx = ttsStore.currentParagraph + 1;
-      if (nextIdx < ttsStore.totalParagraphs) {
-        ttsStore.setCurrentParagraph(nextIdx);
-        // Synthesize and play next paragraph
-        const paragraphs = ttsStore.paragraphs;
-        const book = ttsStore.currentBook;
-        const provider = ttsStore.selectedProvider || 'edge';
-        const voiceId = ttsStore.selectedVoice?.id || '';
-        if (paragraphs[nextIdx] && book) {
+      const nextIdx = s.currentParagraph + 1;
+      if (nextIdx < paragraphs.length) {
+        s.setCurrentParagraph(nextIdx);
+        const provider = s.selectedProvider || 'edge';
+        const voiceId = s.selectedVoice?.id || '';
+        if (paragraphs[nextIdx]) {
           try {
+            s.setState('loading');
             const uris = await synthesizeParagraphAudio(book.id, paragraphs[nextIdx], provider, voiceId);
             await playParagraphAudio(uris, {
               id: paragraphs[nextIdx].id,
-              title: `${book.title} - ${ttsStore.chapterTitle || ''}`,
+              title: `${book.title} - ${s.chapterTitle || ''}`,
               artist: book.author || '未知作者',
               artwork: getCoverImageUrl(book.coverUrl),
             });
-            ttsStore.setState('playing');
-            ttsStore.setCurrentBook(book.id, nextIdx, paragraphs.length);
+            const latest = useTTSStore.getState();
+            latest.setState('playing');
+            latest.setCurrentBook(book.id, nextIdx, paragraphs.length);
           } catch (e) {
             console.error('[TTSMiniPlayer] Auto-advance error:', e);
-            ttsStore.setState('idle');
+            useTTSStore.getState().setState('idle');
           }
         }
       } else {
-        ttsStore.setState('idle');
+        s.setState('idle');
       }
     });
     return () => sub.remove();
-  }, [ttsStore]);
+  }, [topRouteName]);
 
   const handlePlayPause = useCallback(async () => {
     if (isPaused) {
@@ -172,14 +198,32 @@ export function TTSMiniPlayer() {
     ttsStore.setMiniPlayerVisible(false);
   }, [ttsStore, navigation]);
 
-  // Don't show if no book is loaded or explicitly hidden
-  if (!ttsStore.currentBookId || !ttsStore.isMiniPlayerVisible) {
+  // 全局迷你播放器：只要有正在播放/暂停/加载中的听书内容就展示；
+  // 听书详情页自身已有完整播放控制条，登录页不展示。
+  const isPlaybackActive =
+    ttsStore.state === 'playing' ||
+    ttsStore.state === 'paused' ||
+    ttsStore.state === 'loading';
+  if (
+    !ttsStore.currentBookId ||
+    !isPlaybackActive ||
+    topRouteName === 'TTSScreen' ||
+    topRouteName === 'Login'
+  ) {
     return null;
   }
 
   return (
     <>
-      <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+      <View
+        style={[
+          styles.container,
+          {
+            backgroundColor: theme.colors.background,
+            bottom: bottomOffset,
+          },
+        ]}
+      >
         {/* Progress bar at top - overall chapter progress */}
         <View style={[styles.progressBar, { backgroundColor: theme.colors.border + '40' }]}>
           <View
@@ -313,14 +357,12 @@ function createStyles(theme: ReturnType<typeof getTtsTheme>) {
   return StyleSheet.create({
     container: {
       position: 'absolute',
-      // 贴着 tab bar 容器顶部显示,而非硬编码像素:
-      // 父容器就是实际 tab bar(含 iOS 安全区),bottom:100% 即整个容器高度
-      bottom: '100%',
       left: 0,
       right: 0,
       borderTopLeftRadius: borderRadius.lg,
       borderTopRightRadius: borderRadius.lg,
       zIndex: 100,
+      elevation: 8,
     },
     progressBar: {
       height: 2,

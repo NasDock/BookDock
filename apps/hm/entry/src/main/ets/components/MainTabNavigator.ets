@@ -99,8 +99,8 @@ export struct MainTabNavigator {
     const top: string = names.length > 0 ? names[names.length - 1] : '';
     this.currentRouteName = top;
 
-    // 2. 阅读详情页 / TTS 详情页 / TTS阅读页 / 设置页 → 始终隐藏
-    const hideRoutes: string[] = [RouteName.READER, RouteName.TTS_SCREEN, RouteName.TTS_READER, RouteName.SETTINGS, RouteName.API_TOKENS];
+    // 2. 仅在自带完整播控的听书页(TTS 详情页 / TTS阅读页)隐藏；其余页面(含阅读器/设置等)全局展示
+    const hideRoutes: string[] = [RouteName.TTS_SCREEN, RouteName.TTS_READER];
     if (hideRoutes.includes(top)) {
       this.showMiniPlayer = false;
       return;

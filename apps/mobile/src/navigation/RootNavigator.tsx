@@ -1,6 +1,7 @@
 import { NavigationContainer, useNavigationContainerRef } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { View } from "react-native";
 import { LoginScreen } from "../screens/LoginScreen";
 import { ApiTokensScreen } from "../screens/ApiTokensScreen";
 import { MemberBenefitsScreen } from "../screens/MemberBenefitsScreen";
@@ -23,6 +24,7 @@ import { useAuthStore, useThemeStore } from "../stores";
 import { getTheme } from "../utils/theme";
 import { setNavigationBarAuto } from "../utils/navigationBar";
 import { MainTabNavigator } from "./MainTabNavigator";
+import { TTSMiniPlayer } from "../components/TTSMiniPlayer";
 import type { RootStackParamList } from "./types";
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -34,14 +36,21 @@ export function RootNavigator() {
   const isLoading = useAuthStore((state) => state.isLoading);
   const navigationRef = useNavigationContainerRef();
   const routeNameRef = useRef<string | undefined>();
+  const [topRouteName, setTopRouteName] = useState<string | undefined>();
 
-  // 监听路由变化：从阅读器返回时恢复导航栏颜色
+  // 监听路由变化：从阅读器返回时恢复导航栏颜色；同步根栈顶层路由给全局 mini 播放器
   useEffect(() => {
+    const resolveTopRouteName = () => {
+      const rootState = navigationRef.getRootState();
+      if (!rootState || rootState.routes.length === 0) return undefined;
+      return rootState.routes[rootState.index ?? rootState.routes.length - 1]?.name;
+    };
     const unsubscribe = navigationRef.addListener('state', () => {
       const currentRoute = navigationRef.getCurrentRoute();
       const currentName = currentRoute?.name;
       const previousName = routeNameRef.current;
       routeNameRef.current = currentName;
+      setTopRouteName(resolveTopRouteName());
 
       // 从阅读器页面返回到非阅读器页面时，恢复 App 主题导航栏颜色
       if (previousName === 'Reader' && currentName !== 'Reader') {
@@ -55,6 +64,14 @@ export function RootNavigator() {
   return (
     <NavigationContainer
       ref={navigationRef}
+      onReady={() => {
+        const rootState = navigationRef.getRootState();
+        if (rootState && rootState.routes.length > 0) {
+          setTopRouteName(
+            rootState.routes[rootState.index ?? rootState.routes.length - 1]?.name,
+          );
+        }
+      }}
       theme={{
         dark: theme.dark,
         colors: {
@@ -67,8 +84,9 @@ export function RootNavigator() {
         },
       }}
     >
-      <Stack.Navigator
-        screenOptions={{
+      <View style={{ flex: 1 }}>
+        <Stack.Navigator
+          screenOptions={{
           headerStyle: {
             backgroundColor: theme.colors.background,
           },
@@ -193,7 +211,11 @@ export function RootNavigator() {
           component={ScanLoginScreen}
           options={{ headerShown: false }}
         />
-      </Stack.Navigator>
+        </Stack.Navigator>
+        {isAuthenticated && topRouteName !== "TTSScreen" && (
+          <TTSMiniPlayer topRouteName={topRouteName} />
+        )}
+      </View>
     </NavigationContainer>
   );
 }
