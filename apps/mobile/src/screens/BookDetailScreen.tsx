@@ -72,6 +72,8 @@ export function BookDetailScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [isFavorite, setIsFavorite] = useState(false);
   const [favoritePending, setFavoritePending] = useState(false);
+  const [favoriteToast, setFavoriteToast] = useState<string | null>(null);
+  const favoriteToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [descExpanded, setDescExpanded] = useState(false);
   const [showAllChapters, setShowAllChapters] = useState(false);
   const [collections, setCollections] = useState<Collection[]>([]);
@@ -140,6 +142,21 @@ export function BookDetailScreen() {
     navigation.navigate('TTSScreen', { book, source: 'detail' });
   }, [navigation, book]);
 
+  const showFavoriteToast = useCallback((message: string) => {
+    if (favoriteToastTimer.current) clearTimeout(favoriteToastTimer.current);
+    setFavoriteToast(message);
+    favoriteToastTimer.current = setTimeout(() => {
+      setFavoriteToast(null);
+      favoriteToastTimer.current = null;
+    }, 2000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (favoriteToastTimer.current) clearTimeout(favoriteToastTimer.current);
+    };
+  }, []);
+
   const handleToggleFavorite = useCallback(async () => {
     if (favoritePending) return;
     setFavoritePending(true);
@@ -149,7 +166,9 @@ export function BookDetailScreen() {
         ? await api.removeFavorite(book.id)
         : await api.addFavorite(book.id);
       if (res.success) {
-        setIsFavorite(!isFavorite);
+        const next = !isFavorite;
+        setIsFavorite(next);
+        showFavoriteToast(next ? '已收藏' : '已取消收藏');
       } else {
         Alert.alert('提示', res.message || res.error || '操作失败');
       }
@@ -158,7 +177,7 @@ export function BookDetailScreen() {
     } finally {
       setFavoritePending(false);
     }
-  }, [book.id, isFavorite, favoritePending]);
+  }, [book.id, isFavorite, favoritePending, showFavoriteToast]);
 
   const handleBack = useCallback(() => {
     navigation.goBack();
@@ -425,6 +444,25 @@ export function BookDetailScreen() {
                 <Text style={styles.readButtonText}>阅读</Text>
               </TouchableOpacity>
               <TouchableOpacity
+                style={[
+                  styles.favoriteButton,
+                  {
+                    backgroundColor: isFavorite ? theme.colors.error + '1A' : theme.colors.surface,
+                    borderColor: isFavorite ? theme.colors.error : theme.colors.border,
+                  },
+                  !isLandscape && styles.favoriteButtonPortrait,
+                ]}
+                onPress={handleToggleFavorite}
+                disabled={favoritePending}
+                accessibilityLabel={isFavorite ? '取消收藏' : '收藏'}
+              >
+                <Ionicons
+                  name={isFavorite ? 'heart' : 'heart-outline'}
+                  size={18}
+                  color={isFavorite ? theme.colors.error : theme.colors.text}
+                />
+              </TouchableOpacity>
+              <TouchableOpacity
                 style={[styles.ttsButton, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }, !isLandscape && styles.ttsButtonPortrait]}
                 onPress={handleTTS}
               >
@@ -680,23 +718,6 @@ export function BookDetailScreen() {
                 style={styles.moreMenuItem}
                 onPress={() => {
                   setShowMoreMenu(false);
-                  handleToggleFavorite();
-                }}
-              >
-                <Ionicons
-                  name={isFavorite ? 'heart' : 'heart-outline'}
-                  size={20}
-                  color={isFavorite ? theme.colors.error : theme.colors.text}
-                />
-                <Text style={[styles.moreMenuText, { color: theme.colors.text }]}>
-                  {isFavorite ? '取消收藏' : '收藏'}
-                </Text>
-              </TouchableOpacity>
-              <View style={[styles.moreMenuDivider, { backgroundColor: theme.colors.border }]} />
-              <TouchableOpacity
-                style={styles.moreMenuItem}
-                onPress={() => {
-                  setShowMoreMenu(false);
                   navigation.navigate('Notes', { bookId: book.id });
                 }}
               >
@@ -718,6 +739,13 @@ export function BookDetailScreen() {
           </TouchableOpacity>
         )}
       </Modal>
+
+      {/* 收藏操作提示 */}
+      {favoriteToast && (
+        <View style={styles.toast} pointerEvents="none">
+          <Text style={styles.toastText}>{favoriteToast}</Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -848,6 +876,20 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontSize: fontSizes.md,
       fontWeight: '600',
     },
+    favoriteButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.xs,
+      paddingVertical: spacing.sm,
+      paddingHorizontal: spacing.md,
+      borderRadius: borderRadius.md,
+      borderWidth: 1,
+    },
+    favoriteButtonPortrait: {
+      width: 48,
+      paddingHorizontal: 0,
+    },
     ttsButton: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -857,6 +899,20 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       paddingHorizontal: spacing.md,
       borderRadius: borderRadius.md,
       borderWidth: 1,
+    },
+    toast: {
+      position: 'absolute',
+      bottom: 96,
+      alignSelf: 'center',
+      backgroundColor: 'rgba(17, 24, 39, 0.9)',
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.sm,
+      borderRadius: borderRadius.md,
+      zIndex: 100,
+    },
+    toastText: {
+      color: '#fff',
+      fontSize: fontSizes.sm,
     },
     ttsButtonPortrait: {
       width: 48,

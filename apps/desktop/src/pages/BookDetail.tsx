@@ -13,7 +13,7 @@ import {
   StickyNote,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { getCoverImageUrl } from "../utils/network";
 
@@ -88,6 +88,8 @@ export default function BookDetail() {
   const [isLoading, setIsLoading] = useState(true);
   const [isFavorite, setIsFavorite] = useState(false);
   const [favoritePending, setFavoritePending] = useState(false);
+  const [favoriteToast, setFavoriteToast] = useState<string | null>(null);
+  const favoriteToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [descExpanded, setDescExpanded] = useState(false);
   const [showAllChapters, setShowAllChapters] = useState(false);
   const [collections, setCollections] = useState<Collection[]>([]);
@@ -163,6 +165,21 @@ export default function BookDetail() {
     }
   }, [navigate, book]);
 
+  const showFavoriteToast = useCallback((message: string) => {
+    if (favoriteToastTimer.current) clearTimeout(favoriteToastTimer.current);
+    setFavoriteToast(message);
+    favoriteToastTimer.current = setTimeout(() => {
+      setFavoriteToast(null);
+      favoriteToastTimer.current = null;
+    }, 2000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (favoriteToastTimer.current) clearTimeout(favoriteToastTimer.current);
+    };
+  }, []);
+
   const handleToggleFavorite = useCallback(async () => {
     if (!book || favoritePending) return;
     setFavoritePending(true);
@@ -172,7 +189,9 @@ export default function BookDetail() {
         ? await api.removeFavorite(book.id)
         : await api.addFavorite(book.id);
       if (res.success) {
-        setIsFavorite(!isFavorite);
+        const next = !isFavorite;
+        setIsFavorite(next);
+        showFavoriteToast(next ? "已收藏" : "已取消收藏");
       } else {
         alert(res.message || res.error || "操作失败");
       }
@@ -181,7 +200,7 @@ export default function BookDetail() {
     } finally {
       setFavoritePending(false);
     }
-  }, [book, isFavorite, favoritePending]);
+  }, [book, isFavorite, favoritePending, showFavoriteToast]);
 
   const handleOpenCollectionModal = useCallback(async () => {
     try {
@@ -302,21 +321,6 @@ export default function BookDetail() {
                   onClick={() => setShowMoreMenu(false)}
                 />
                 <div className="absolute right-0 top-full mt-1 w-44 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 py-1 z-50">
-                  <button
-                    onClick={() => {
-                      setShowMoreMenu(false);
-                      handleToggleFavorite();
-                    }}
-                    className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
-                  >
-                    <Heart
-                      className={`w-4 h-4 ${isFavorite ? "text-red-500 fill-current" : "text-gray-500 dark:text-gray-400"}`}
-                    />
-                    <span className="text-sm text-gray-700 dark:text-gray-200">
-                      {isFavorite ? "取消收藏" : "收藏"}
-                    </span>
-                  </button>
-                  <div className="border-t border-gray-100 dark:border-gray-700" />
                   <button
                     onClick={() => {
                       setShowMoreMenu(false);
@@ -539,13 +543,29 @@ export default function BookDetail() {
             </div>
 
             {/* 操作按钮 */}
-            <div className="flex flex-row gap-3 pt-2">
+            <div className="flex flex-row items-stretch gap-3 pt-2">
               <button
                 onClick={handleRead}
-                className="flex-1 sm:flex-none sm:w-[300px] flex items-center justify-center gap-2 px-6 py-2.5 bg-blue-500 hover:bg-blue-600 text-white rounded-lg font-medium transition-colors"
+                className="flex-1 min-w-0 sm:flex-none sm:w-[200px] md:w-[300px] flex items-center justify-center gap-2 px-6 py-2.5 bg-blue-500 hover:bg-blue-600 text-white rounded-lg font-medium transition-colors"
               >
                 <BookOpen className="w-4 h-4" />
                 阅读
+              </button>
+              <button
+                onClick={handleToggleFavorite}
+                disabled={favoritePending}
+                title={isFavorite ? "取消收藏" : "收藏"}
+                aria-label={isFavorite ? "取消收藏" : "收藏"}
+                aria-pressed={isFavorite}
+                className={`flex items-center justify-center px-3 py-2.5 rounded-lg font-medium transition-colors border disabled:opacity-60 ${
+                  isFavorite
+                    ? "bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 text-red-500 hover:bg-red-100 dark:hover:bg-red-900/30"
+                    : "bg-gray-100 dark:bg-gray-700 border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-600"
+                }`}
+              >
+                <Heart
+                  className={`w-4 h-4 ${isFavorite ? "fill-current" : ""}`}
+                />
               </button>
               <button
                 onClick={handleTTS}
@@ -781,6 +801,13 @@ export default function BookDetail() {
               创建并添加
             </button>
           </div>
+        </div>
+      )}
+
+      {/* 收藏操作提示 */}
+      {favoriteToast && (
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 bg-gray-900/90 text-white px-4 py-2 rounded-lg text-sm shadow-lg z-[60] pointer-events-none">
+          {favoriteToast}
         </div>
       )}
     </div>

@@ -190,7 +190,9 @@ export struct BookDetailScreen {
         ? await api.removeFavorite(this.book.id)
         : await api.addFavorite(this.book.id);
       if (res.success) {
-        this.isFavorite = !this.isFavorite;
+        const next: boolean = !this.isFavorite;
+        this.isFavorite = next;
+        promptAction.showToast({ message: next ? '已收藏' : '已取消收藏', duration: 1500 });
       } else {
         promptAction.showToast({ message: res.message || res.error || '操作失败', duration: 1500 });
       }
@@ -615,6 +617,23 @@ export struct BookDetailScreen {
       .justifyContent(FlexAlign.Center)
       .onClick((): void => {
         this.handleRead();
+      })
+
+      Row() {
+        AppIcon({
+          kind: this.isFavorite ? AppIconKind.Heart : AppIconKind.HeartOutline,
+          iconSize: 18,
+          iconColor: this.isFavorite ? this.themeError : this.themeText
+        })
+      }
+      .width(48)
+      .height(44)
+      .backgroundColor(this.isFavorite ? this.themeBg : this.themeSurface)
+      .border({ width: 1, color: this.isFavorite ? this.themeError : this.themeBorder })
+      .borderRadius(borderRadius.md)
+      .justifyContent(FlexAlign.Center)
+      .onClick((): void => {
+        void this.handleToggleFavorite();
       })
 
       Row() {
@@ -1047,27 +1066,6 @@ export struct BookDetailScreen {
 
       // 顶部下拉菜单
       Column() {
-        // 收藏
-        Row({ space: spacing.md }) {
-          AppIcon({
-            kind: this.isFavorite ? AppIconKind.Heart : AppIconKind.HeartOutline,
-            iconSize: 20,
-            iconColor: this.isFavorite ? this.themeError : this.themeText
-          })
-          Text(this.isFavorite ? '取消收藏' : '收藏')
-            .fontSize(fontSizes.md)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.themeText)
-        }
-        .width('100%')
-        .padding({ top: spacing.md, bottom: spacing.md, left: spacing.lg, right: spacing.lg })
-        .onClick((): void => {
-          this.showMoreMenu = false;
-          void this.handleToggleFavorite();
-        })
-
-        Divider().color(this.themeBorder).margin({ left: spacing.lg, right: spacing.lg })
-
         // 查看笔记
         Row({ space: spacing.md }) {
           AppIcon({ kind: AppIconKind.DocText, iconSize: 20, iconColor: this.themeText })
