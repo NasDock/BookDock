@@ -9,6 +9,8 @@ import { MemberLoginScreen } from "../screens/MemberLoginScreen";
 import { ReaderScreen } from "../screens/ReaderScreen";
 import { ScanLoginScreen } from "../screens/ScanLoginScreen";
 import { SettingsScreen } from "../screens/SettingsScreen";
+import { ReaderSettingsScreen } from "../screens/ReaderSettingsScreen";
+import { TTSSettingsScreen } from "../screens/TTSSettingsScreen";
 import { TTSScreen } from "../screens/TTSScreen";
 import { AdminUsersScreen } from "../screens/AdminUsersScreen";
 import { CollectionDetailScreen } from "../screens/CollectionDetailScreen";
@@ -107,6 +109,22 @@ export function RootNavigator() {
               component={SettingsScreen}
               options={{
                 title: "设置",
+                headerBackTitle: "返回",
+              }}
+            />
+            <Stack.Screen
+              name="ReaderSettings"
+              component={ReaderSettingsScreen}
+              options={{
+                title: "阅读设置",
+                headerBackTitle: "返回",
+              }}
+            />
+            <Stack.Screen
+              name="TTSSettings"
+              component={TTSSettingsScreen}
+              options={{
+                title: "语音朗读设置",
                 headerBackTitle: "返回",
               }}
             />

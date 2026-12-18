@@ -46,7 +46,7 @@ import Stats from "./pages/Stats";
 
 // Stores
 import { useAuthStore, useThemeStore } from "./stores/authStore";
-import { getSavedApiBaseUrl } from "./utils/network";
+import { getDefaultApiBaseUrl, getSavedApiBaseUrl } from "./utils/network";
 
 import MiniPlayer from "./components/MiniPlayer";
 import UpdateModal from "./components/UpdateModal";
@@ -56,7 +56,7 @@ import { useCheckUpdate } from "./hooks/useCheckUpdate";
 import "./styles.css";
 
 const defaultApiBaseUrl =
-  import.meta.env.VITE_API_BASE_URL || "http://localhost:8088/api";
+  import.meta.env.VITE_API_BASE_URL || getDefaultApiBaseUrl();
 
 // ============ Route Wrappers ============
 

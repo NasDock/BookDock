@@ -18,8 +18,9 @@ import { AppIcon, AppIconKind } from '../components/AppIcon';
 import { pushRoute, RouteName } from '../router/AppRouter';
 import { PrefKey, PreferencesStore } from '../utils/PreferencesStore';
 import { AuthStore } from '../store/AuthStore';
-import { ReaderStore } from '../store/ReaderStore';
+import { ReaderStore, ReaderMode, ReadingMode } from '../store/ReaderStore';
 import { getApiClient } from '../network/ApiClient';
+import { TTSProvider, TTSVoice, TtsLocalPrefs } from '../model/ApiModels';
 import { checkUpdateAvailable, showUpdateDialog } from '../utils/UpdateChecker';
 import { participateInternalTest, ISuccessResponse, ParticipateInternalTestResponse } from '../network/PlusClient';
 
@@ -35,6 +36,67 @@ const THEME_OPTIONS: ThemeOption[] = [
   { key: 'dark', label: '深色', icon: '☾' },
   { key: 'system', label: '跟随系统', icon: '▣' }
 ];
+
+// ─── 阅读设置选项(对齐 mobile READER_THEMES / FONT_OPTIONS)────────────
+interface ReaderThemeOption {
+  key: ReaderMode;
+  label: string;
+  bg: string;
+  text: string;
+}
+
+const READER_THEME_OPTIONS: ReaderThemeOption[] = [
+  { key: 'light', label: '浅色', bg: '#ffffff', text: '#1a1a1a' },
+  { key: 'dark', label: '深色', bg: '#1a1a1a', text: '#e0e0e0' },
+  { key: 'sepia', label: '护眼', bg: '#f4ecd8', text: '#5c4b37' }
+];
+
+interface FontFamilyOption {
+  label: string;
+  value: string;
+}
+
+const FONT_FAMILY_OPTIONS: FontFamilyOption[] = [
+  { label: '系统默认', value: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' },
+  { label: '衬线体', value: 'Georgia, "Noto Serif SC", serif' },
+  { label: '黑体', value: '"Noto Sans SC", "PingFang SC", sans-serif' }
+];
+
+const TTS_SPEED_OPTIONS: number[] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+const DEFAULT_TTS_VOICE_ID: string = 'zh-CN-YunyangNeural';
+
+function ttsProviderLabel(name: string): string {
+  if (name === 'edge') {
+    return 'Microsoft Edge TTS';
+  }
+  if (name === 'mi') {
+    return '小米 TTS';
+  }
+  return name;
+}
+
+function ttsFormatVoiceName(voice: TTSVoice): string {
+  const name: string = voice.name || '';
+  if (name.length === 0) {
+    return '默认';
+  }
+  return name.length > 20 ? name.slice(0, 18) + '...' : name;
+}
+
+// 数值步进行数据(对齐 mobile ReaderSettingsScreen renderStepper)
+interface StepperRowData {
+  label: string;
+  value: string;
+  canDecrease: boolean;
+  canIncrease: boolean;
+  onDecrease: () => void;
+  onIncrease: () => void;
+}
+
+interface PanelHeaderData {
+  title: string;
+  onBack: () => void;
+}
 
 // ─── 行数据(对齐 mobile renderRow 参数)─────────────────────────────
 interface RowData {
@@ -57,8 +119,22 @@ export struct SettingsScreen {
   @State private isLoading: boolean = false;
   @State private readerFontSize: number = 18;
   @State private readerLineHeight: number = 1.8;
+  @State private readerMode: ReaderMode = 'light';
+  @State private readerReadingMode: ReadingMode = 'scroll';
+  @State private readerFontFamily: string = 'System';
+  @State private readerMargin: number = 16;
+  @State private readerAutoScrollSpeed: number = 30;
   @State private ttsRate: number = 1.0;
+  @State private ttsProvider: string = 'edge';
+  @State private ttsVoiceId: string = '';
+  @State private ttsProviders: TTSProvider[] = [];
+  @State private ttsVoices: TTSVoice[] = [];
+  @State private ttsLoadingVoices: boolean = false;
   @State private appVersion: string = '-';
+
+  // 阅读设置 / 语音朗读设置全屏面板
+  @State private showReaderSettings: boolean = false;
+  @State private showTtsSettings: boolean = false;
 
   // ─── 主题(@State 镜像)──────────────────────────────────────────
   @State private themeBg: string = '#FFFFFF';
@@ -70,6 +146,7 @@ export struct SettingsScreen {
   @State private themeError: string = '#EF4444';
 
   private unsubscribeTheme: (() => void) | null = null;
+  private readerStore: ReaderStore = ReaderStore.shared();
 
   aboutToAppear(): void {
     this.refreshAll();
@@ -90,11 +167,16 @@ export struct SettingsScreen {
     this.isVip = auth.isVip;
     this.vipTier = auth.vipTier ?? '';
     this.themeMode = ThemeStore.shared().mode;
-    const reader: ReaderStore = ReaderStore.shared();
+    const reader: ReaderStore = this.readerStore;
     this.readerFontSize = reader.fontSize;
     this.readerLineHeight = reader.lineHeight;
+    this.readerMode = reader.mode;
+    this.readerReadingMode = reader.readingMode;
+    this.readerFontFamily = reader.fontFamily;
+    this.readerMargin = reader.margin;
+    this.readerAutoScrollSpeed = reader.autoScrollSpeed;
     this.loadAppVersion();
-    void this.loadTtsRate();
+    void this.loadTtsPrefs();
   }
 
   /** 动态读取应用版本号(对齐 mobile require(package.json).version) */
@@ -120,20 +202,198 @@ export struct SettingsScreen {
     this.themeError = t.colors.error;
   }
 
-  // TTS 语速从 TTS_PREFS 读(TTSScreen 持久化的同一 key)
-  private async loadTtsRate(): Promise<void> {
+  // TTS 本地偏好从 TTS_PREFS 读(TTSScreen 持久化的同一 key)
+  private async loadTtsPrefs(): Promise<void> {
     try {
-      const raw: string = await PreferencesStore.readString(PrefKey.TTS_PREFS, '');
-      if (raw.length > 0) {
-        const prefs: Record<string, Object> = JSON.parse(raw) as Record<string, Object>;
-        const rate: Object | undefined = prefs['playbackRate'];
-        if (typeof rate === 'number') {
-          this.ttsRate = rate as number;
+      const empty: TtsLocalPrefs = {};
+      const prefs: TtsLocalPrefs = await PreferencesStore.readObject<TtsLocalPrefs>(PrefKey.TTS_PREFS, empty);
+      const provider: string | undefined = prefs.provider;
+      const voiceId: string | undefined = prefs.voiceId;
+      const rate: number | undefined = prefs.playbackRate;
+      if (provider !== undefined && provider.length > 0) {
+        this.ttsProvider = provider;
+      }
+      if (voiceId !== undefined && voiceId.length > 0) {
+        this.ttsVoiceId = voiceId;
+      }
+      if (rate !== undefined) {
+        this.ttsRate = rate;
+      }
+    } catch {
+      // 静默失败,保持默认值
+    }
+  }
+
+  private async saveTtsPrefs(): Promise<void> {
+    try {
+      const prefs: TtsLocalPrefs = {
+        provider: this.ttsProvider,
+        voiceId: this.ttsVoiceId,
+        playbackRate: this.ttsRate
+      };
+      await PreferencesStore.writeObject<TtsLocalPrefs>(PrefKey.TTS_PREFS, prefs);
+    } catch {
+      // 持久化失败不影响页面状态
+    }
+  }
+
+  // ─── 阅读设置(直接读写 ReaderStore,与阅读器共用同一份持久化配置)────────
+
+  private openReaderSettings(): void {
+    const reader: ReaderStore = this.readerStore;
+    this.readerFontSize = reader.fontSize;
+    this.readerLineHeight = reader.lineHeight;
+    this.readerMode = reader.mode;
+    this.readerReadingMode = reader.readingMode;
+    this.readerFontFamily = reader.fontFamily;
+    this.readerMargin = reader.margin;
+    this.readerAutoScrollSpeed = reader.autoScrollSpeed;
+    this.showReaderSettings = true;
+  }
+
+  private setReaderReadingMode(mode: ReadingMode): void {
+    this.readerReadingMode = mode;
+    this.readerStore.setReadingMode(mode);
+  }
+
+  private setReaderMode(mode: ReaderMode): void {
+    this.readerMode = mode;
+    this.readerStore.setMode(mode);
+  }
+
+  private setReaderFontFamily(family: string): void {
+    this.readerFontFamily = family;
+    this.readerStore.setFontFamily(family);
+  }
+
+  private setReaderFontSize(size: number): void {
+    const v: number = Math.max(12, Math.min(32, size));
+    this.readerFontSize = v;
+    this.readerStore.setFontSize(v);
+  }
+
+  private setReaderLineHeight(height: number): void {
+    const v: number = Math.max(1, Math.min(3, Math.round(height * 10) / 10));
+    this.readerLineHeight = v;
+    this.readerStore.setLineHeight(v);
+  }
+
+  private setReaderMargin(margin: number): void {
+    const v: number = Math.max(8, Math.min(48, margin));
+    this.readerMargin = v;
+    this.readerStore.setMargin(v);
+  }
+
+  private setReaderAutoScrollSpeed(speed: number): void {
+    const v: number = Math.max(1, Math.min(100, speed));
+    this.readerAutoScrollSpeed = v;
+    this.readerStore.setAutoScrollSpeed(v);
+  }
+
+  private resetReaderDefaults(): void {
+    this.readerStore.resetToDefaults();
+    const reader: ReaderStore = this.readerStore;
+    this.readerFontSize = reader.fontSize;
+    this.readerLineHeight = reader.lineHeight;
+    this.readerMode = reader.mode;
+    this.readerReadingMode = reader.readingMode;
+    this.readerFontFamily = reader.fontFamily;
+    this.readerMargin = reader.margin;
+    this.readerAutoScrollSpeed = reader.autoScrollSpeed;
+  }
+
+  // ─── 语音朗读设置(读写 TTS_PREFS,与 TTSScreen 共用)─────────────────
+
+  private openTtsSettings(): void {
+    this.showTtsSettings = true;
+    void this.refreshTtsConfig();
+  }
+
+  private async refreshTtsConfig(): Promise<void> {
+    // 先读回最新持久化配置(听书页可能修改过)，再拉取服务商与音色列表
+    await this.loadTtsPrefs();
+    await this.loadTtsConfig();
+  }
+
+  private async loadTtsConfig(): Promise<void> {
+    try {
+      const res = await getApiClient().getTtsProviders();
+      if (res.success && res.data) {
+        const list: TTSProvider[] = res.data.providers || [];
+        this.ttsProviders = list;
+        const enabled: TTSProvider[] = list.filter((p: TTSProvider): boolean => p.enabled);
+        const hasCurrent: boolean = enabled.some((p: TTSProvider): boolean => p.name === this.ttsProvider);
+        if (!hasCurrent && enabled.length > 0) {
+          this.ttsProvider = enabled[0].name;
+          this.ttsVoiceId = '';
+          await this.saveTtsPrefs();
         }
       }
     } catch {
-      // 静默失败,保持默认 1.0
+      // 加载失败时仍展示本地已保存配置
     }
+    await this.loadTtsVoices();
+  }
+
+  private async loadTtsVoices(): Promise<void> {
+    this.ttsLoadingVoices = true;
+    try {
+      const res = await getApiClient().getVoices(this.ttsProvider);
+      if (res.success && res.data) {
+        this.ttsVoices = res.data;
+        const valid: boolean = this.ttsVoices.some((v: TTSVoice): boolean => v.id === this.ttsVoiceId);
+        if (!valid) {
+          this.ttsVoiceId = this.preferredTtsVoiceId();
+          await this.saveTtsPrefs();
+        }
+      } else {
+        this.ttsVoices = [];
+      }
+    } catch {
+      this.ttsVoices = [];
+    } finally {
+      this.ttsLoadingVoices = false;
+    }
+  }
+
+  private preferredTtsVoiceId(): string {
+    if (this.ttsVoices.length === 0) {
+      return DEFAULT_TTS_VOICE_ID;
+    }
+    const yunyang: TTSVoice | undefined = this.ttsVoices.find(
+      (v: TTSVoice): boolean => v.id === DEFAULT_TTS_VOICE_ID);
+    if (yunyang) {
+      return yunyang.id;
+    }
+    const chinese: TTSVoice | undefined = this.ttsVoices.find(
+      (v: TTSVoice): boolean => (v.language || '').toLowerCase().startsWith('zh'));
+    return chinese ? chinese.id : this.ttsVoices[0].id;
+  }
+
+  private filteredTtsVoices(): TTSVoice[] {
+    const zh: TTSVoice[] = this.ttsVoices.filter(
+      (v: TTSVoice): boolean => (v.language || '').toLowerCase().startsWith('zh'));
+    return zh.length > 0 ? zh : this.ttsVoices;
+  }
+
+  private async handleTtsProviderChange(name: string): Promise<void> {
+    if (name === this.ttsProvider) {
+      return;
+    }
+    this.ttsProvider = name;
+    this.ttsVoiceId = '';
+    await this.saveTtsPrefs();
+    await this.loadTtsVoices();
+  }
+
+  private handleTtsVoiceChange(id: string): void {
+    this.ttsVoiceId = id;
+    void this.saveTtsPrefs();
+  }
+
+  private handleTtsRateChange(rate: number): void {
+    this.ttsRate = rate;
+    void this.saveTtsPrefs();
   }
 
   // ─── 主题切换(对齐 mobile handleThemeChange)────────────────────────
@@ -413,7 +673,7 @@ export struct SettingsScreen {
               value: `字体 ${this.readerFontSize}px · 行距 ${this.readerLineHeight}x`,
               showChevron: true,
               onTap: (): void => {
-                // mobile 端同样为空实现(() => {}),对齐保留
+                this.openReaderSettings();
               }
             })
             this.RowDivider()
@@ -424,7 +684,7 @@ export struct SettingsScreen {
               value: `语速 ${this.ttsRate}x`,
               showChevron: true,
               onTap: (): void => {
-                // mobile 端同样为空实现,对齐保留
+                this.openTtsSettings();
               }
             })
           }
@@ -608,6 +868,457 @@ export struct SettingsScreen {
         .borderRadius(borderRadius.lg)
         .padding(spacing.lg)
       }
+
+      // ─── 阅读设置面板 ─────────────────────────────────────────────
+      if (this.showReaderSettings) {
+        this.ReaderSettingsPanel()
+      }
+
+      // ─── 语音朗读设置面板 ─────────────────────────────────────────
+      if (this.showTtsSettings) {
+        this.TTSSettingsPanel()
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.themeBg)
+  }
+
+  // ─── 面板通用标题栏 ─────────────────────────────────────────────
+  @Builder
+  PanelHeader(data: PanelHeaderData) {
+    Row() {
+      Text('‹')
+        .fontSize(30)
+        .fontColor(this.themeText)
+        .width(44)
+        .textAlign(TextAlign.Center)
+        .onClick((): void => {
+          data.onBack();
+        })
+      Text(data.title)
+        .fontSize(fontSizes.lg)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.themeText)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+      Text('')
+        .width(44)
+    }
+    .width('100%')
+    .height(52)
+    .padding({ left: spacing.sm, right: spacing.sm })
+    .alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  StepperRow(data: StepperRowData) {
+    Row() {
+      Text(data.label)
+        .fontSize(fontSizes.md)
+        .fontColor(this.themeText)
+        .layoutWeight(1)
+      Row({ space: spacing.sm }) {
+        Text('-')
+          .fontSize(fontSizes.md)
+          .fontColor(this.themeText)
+          .padding({ left: spacing.md, right: spacing.md, top: spacing.sm, bottom: spacing.sm })
+          .border({ width: 1, color: this.themeBorder })
+          .borderRadius(borderRadius.md)
+          .backgroundColor(this.themeBg)
+          .opacity(data.canDecrease ? 1 : 0.35)
+          .onClick((): void => {
+            if (data.canDecrease) {
+              data.onDecrease();
+            }
+          })
+        Text(data.value)
+          .fontSize(fontSizes.md)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.themeText)
+          .width(56)
+          .textAlign(TextAlign.Center)
+        Text('+')
+          .fontSize(fontSizes.md)
+          .fontColor(this.themeText)
+          .padding({ left: spacing.md, right: spacing.md, top: spacing.sm, bottom: spacing.sm })
+          .border({ width: 1, color: this.themeBorder })
+          .borderRadius(borderRadius.md)
+          .backgroundColor(this.themeBg)
+          .opacity(data.canIncrease ? 1 : 0.35)
+          .onClick((): void => {
+            if (data.canIncrease) {
+              data.onIncrease();
+            }
+          })
+      }
+    }
+    .width('100%')
+    .padding({ top: spacing.sm, bottom: spacing.sm })
+    .alignItems(VerticalAlign.Center)
+  }
+
+  // ─── 阅读设置面板 ─────────────────────────────────────────────
+  @Builder
+  ReaderSettingsPanel() {
+    Column() {
+      this.PanelHeader({
+        title: '阅读设置',
+        onBack: (): void => {
+          this.showReaderSettings = false;
+        }
+      })
+
+      Scroll() {
+        Column() {
+          // 阅读方式
+          Column() {
+            Text('阅读方式')
+              .fontSize(fontSizes.sm)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.themeTextSec)
+              .width('100%')
+              .margin({ bottom: spacing.sm })
+            Row({ space: spacing.sm }) {
+              Text('上下滚动')
+                .fontSize(fontSizes.sm)
+                .fontColor(this.readerReadingMode === 'scroll' ? this.themePrimary : this.themeText)
+                .padding({ left: spacing.md, right: spacing.md, top: spacing.sm, bottom: spacing.sm })
+                .border({ width: 1, color: this.readerReadingMode === 'scroll' ? this.themePrimary : this.themeBorder })
+                .borderRadius(borderRadius.md)
+                .backgroundColor(this.readerReadingMode === 'scroll' ? this.themePrimary + '20' : this.themeBg)
+                .onClick((): void => {
+                  this.setReaderReadingMode('scroll');
+                })
+              Text('左右翻页')
+                .fontSize(fontSizes.sm)
+                .fontColor(this.readerReadingMode === 'page' ? this.themePrimary : this.themeText)
+                .padding({ left: spacing.md, right: spacing.md, top: spacing.sm, bottom: spacing.sm })
+                .border({ width: 1, color: this.readerReadingMode === 'page' ? this.themePrimary : this.themeBorder })
+                .borderRadius(borderRadius.md)
+                .backgroundColor(this.readerReadingMode === 'page' ? this.themePrimary + '20' : this.themeBg)
+                .onClick((): void => {
+                  this.setReaderReadingMode('page');
+                })
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .padding(spacing.md)
+          .backgroundColor(this.themeSurface)
+          .borderRadius(borderRadius.lg)
+          .margin({ bottom: spacing.md })
+
+          // 阅读底色
+          Column() {
+            Text('阅读底色')
+              .fontSize(fontSizes.sm)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.themeTextSec)
+              .width('100%')
+              .margin({ bottom: spacing.sm })
+            Row({ space: spacing.sm }) {
+              ForEach(READER_THEME_OPTIONS, (tm: ReaderThemeOption) => {
+                Text(tm.label)
+                  .fontSize(fontSizes.sm)
+                  .fontColor(tm.text)
+                  .padding({ left: spacing.md, right: spacing.md, top: spacing.sm, bottom: spacing.sm })
+                  .backgroundColor(tm.bg)
+                  .border({ width: this.readerMode === tm.key ? 2 : 1, color: this.readerMode === tm.key ? this.themePrimary : this.themeBorder })
+                  .borderRadius(borderRadius.md)
+                  .onClick((): void => {
+                    this.setReaderMode(tm.key);
+                  })
+              }, (tm: ReaderThemeOption): string => tm.key)
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .padding(spacing.md)
+          .backgroundColor(this.themeSurface)
+          .borderRadius(borderRadius.lg)
+          .margin({ bottom: spacing.md })
+
+          // 字体
+          Column() {
+            Text('字体')
+              .fontSize(fontSizes.sm)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.themeTextSec)
+              .width('100%')
+              .margin({ bottom: spacing.sm })
+            Flex({ wrap: FlexWrap.Wrap }) {
+              ForEach(FONT_FAMILY_OPTIONS, (font: FontFamilyOption) => {
+                Text(font.label)
+                  .fontSize(fontSizes.sm)
+                  .fontColor(this.readerFontFamily === font.value ? this.themePrimary : this.themeText)
+                  .padding({ left: spacing.md, right: spacing.md, top: spacing.sm, bottom: spacing.sm })
+                  .border({ width: 1, color: this.readerFontFamily === font.value ? this.themePrimary : this.themeBorder })
+                  .borderRadius(borderRadius.md)
+                  .backgroundColor(this.readerFontFamily === font.value ? this.themePrimary + '20' : this.themeBg)
+                  .margin({ right: spacing.sm, bottom: spacing.sm })
+                  .onClick((): void => {
+                    this.setReaderFontFamily(font.value);
+                  })
+              }, (font: FontFamilyOption): string => font.value)
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .padding(spacing.md)
+          .backgroundColor(this.themeSurface)
+          .borderRadius(borderRadius.lg)
+          .margin({ bottom: spacing.md })
+
+          // 字体 / 行距 / 边距 / 自动翻页速度
+          Column() {
+            this.StepperRow({
+              label: '字体大小',
+              value: `${this.readerFontSize}px`,
+              canDecrease: this.readerFontSize > 12,
+              canIncrease: this.readerFontSize < 32,
+              onDecrease: (): void => {
+                this.setReaderFontSize(this.readerFontSize - 2);
+              },
+              onIncrease: (): void => {
+                this.setReaderFontSize(this.readerFontSize + 2);
+              }
+            })
+            Divider().color(this.themeBorder)
+            this.StepperRow({
+              label: '行间距',
+              value: this.readerLineHeight.toFixed(1),
+              canDecrease: this.readerLineHeight > 1,
+              canIncrease: this.readerLineHeight < 3,
+              onDecrease: (): void => {
+                this.setReaderLineHeight(this.readerLineHeight - 0.2);
+              },
+              onIncrease: (): void => {
+                this.setReaderLineHeight(this.readerLineHeight + 0.2);
+              }
+            })
+            Divider().color(this.themeBorder)
+            this.StepperRow({
+              label: '页边距',
+              value: `${this.readerMargin}px`,
+              canDecrease: this.readerMargin > 8,
+              canIncrease: this.readerMargin < 48,
+              onDecrease: (): void => {
+                this.setReaderMargin(this.readerMargin - 4);
+              },
+              onIncrease: (): void => {
+                this.setReaderMargin(this.readerMargin + 4);
+              }
+            })
+            if (this.readerReadingMode === 'scroll') {
+              Divider().color(this.themeBorder)
+              this.StepperRow({
+                label: '自动翻页速度',
+                value: `${this.readerAutoScrollSpeed}`,
+                canDecrease: this.readerAutoScrollSpeed > 1,
+                canIncrease: this.readerAutoScrollSpeed < 100,
+                onDecrease: (): void => {
+                  this.setReaderAutoScrollSpeed(this.readerAutoScrollSpeed - 5);
+                },
+                onIncrease: (): void => {
+                  this.setReaderAutoScrollSpeed(this.readerAutoScrollSpeed + 5);
+                }
+              })
+            }
+          }
+          .width('100%')
+          .padding(spacing.md)
+          .backgroundColor(this.themeSurface)
+          .borderRadius(borderRadius.lg)
+          .margin({ bottom: spacing.md })
+
+          Text('恢复默认设置')
+            .fontSize(fontSizes.sm)
+            .fontColor(this.themeTextSec)
+            .padding({ left: spacing.lg, right: spacing.lg, top: spacing.sm, bottom: spacing.sm })
+            .border({ width: 1, color: this.themeBorder })
+            .borderRadius(borderRadius.lg)
+            .margin({ top: spacing.sm })
+            .onClick((): void => {
+              this.resetReaderDefaults();
+            })
+        }
+        .width('100%')
+        .padding(spacing.md)
+        .padding({ bottom: spacing.xl })
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.themeBg)
+  }
+
+  // ─── 语音朗读设置面板 ─────────────────────────────────────────
+  @Builder
+  TTSSettingsPanel() {
+    Column() {
+      this.PanelHeader({
+        title: '语音朗读设置',
+        onBack: (): void => {
+          this.showTtsSettings = false;
+        }
+      })
+
+      Scroll() {
+        Column() {
+          // TTS 服务商
+          Column() {
+            Text('TTS 服务商')
+              .fontSize(fontSizes.sm)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.themeTextSec)
+              .width('100%')
+              .margin({ bottom: spacing.sm })
+            if (this.ttsProviders.length === 0) {
+              Text('加载中...')
+                .fontSize(fontSizes.sm)
+                .fontColor(this.themeTextSec)
+            } else {
+              Flex({ wrap: FlexWrap.Wrap }) {
+                ForEach(this.ttsProviders, (p: TTSProvider) => {
+                  Text(p.enabled ? ttsProviderLabel(p.name) : `${ttsProviderLabel(p.name)}(未启用)`)
+                    .fontSize(fontSizes.sm)
+                    .fontColor(this.ttsProvider === p.name ? this.themePrimary : this.themeText)
+                    .padding({ left: spacing.md, right: spacing.md, top: spacing.sm, bottom: spacing.sm })
+                    .border({ width: 1, color: this.ttsProvider === p.name ? this.themePrimary : this.themeBorder })
+                    .borderRadius(borderRadius.md)
+                    .backgroundColor(this.ttsProvider === p.name ? this.themePrimary + '20' : this.themeBg)
+                    .opacity(p.enabled ? 1 : 0.4)
+                    .margin({ right: spacing.sm, bottom: spacing.sm })
+                    .onClick((): void => {
+                      if (p.enabled) {
+                        void this.handleTtsProviderChange(p.name);
+                      }
+                    })
+                }, (p: TTSProvider): string => p.name)
+              }
+              .width('100%')
+            }
+          }
+          .width('100%')
+          .padding(spacing.md)
+          .backgroundColor(this.themeSurface)
+          .borderRadius(borderRadius.lg)
+          .margin({ bottom: spacing.md })
+
+          // 音色
+          Column() {
+            Text('音色')
+              .fontSize(fontSizes.sm)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.themeTextSec)
+              .width('100%')
+              .margin({ bottom: spacing.sm })
+            if (this.ttsLoadingVoices) {
+              Text('加载中...')
+                .fontSize(fontSizes.sm)
+                .fontColor(this.themeTextSec)
+            } else if (this.filteredTtsVoices().length === 0) {
+              Text('暂无可用音色，请检查后端 TTS 服务是否正常')
+                .fontSize(fontSizes.sm)
+                .fontColor(this.themeTextSec)
+            } else {
+              Column() {
+                ForEach(this.filteredTtsVoices(), (v: TTSVoice) => {
+                  Row() {
+                    Column() {
+                      Text(ttsFormatVoiceName(v))
+                        .fontSize(fontSizes.md)
+                        .fontColor(this.ttsVoiceId === v.id ? this.themePrimary : this.themeText)
+                        .fontWeight(this.ttsVoiceId === v.id ? FontWeight.Medium : FontWeight.Normal)
+                      Text(v.language || 'zh-CN')
+                        .fontSize(fontSizes.xs)
+                        .fontColor(this.themeTextSec)
+                        .margin({ top: 2 })
+                    }
+                    .alignItems(HorizontalAlign.Start)
+                    .layoutWeight(1)
+
+                    if (this.ttsVoiceId === v.id) {
+                      Text('✓')
+                        .fontSize(18)
+                        .fontColor(this.themePrimary)
+                    }
+                  }
+                  .width('100%')
+                  .padding(spacing.sm)
+                  .borderRadius(borderRadius.md)
+                  .border({ width: 1, color: this.ttsVoiceId === v.id ? this.themePrimary : '#00000000' })
+                  .backgroundColor(this.ttsVoiceId === v.id ? this.themePrimary + '15' : '#00000000')
+                  .margin({ bottom: spacing.xs })
+                  .alignItems(VerticalAlign.Center)
+                  .onClick((): void => {
+                    this.handleTtsVoiceChange(v.id);
+                  })
+                }, (v: TTSVoice): string => v.id)
+              }
+              .width('100%')
+            }
+          }
+          .width('100%')
+          .padding(spacing.md)
+          .backgroundColor(this.themeSurface)
+          .borderRadius(borderRadius.lg)
+          .margin({ bottom: spacing.md })
+
+          // 默认语速
+          Column() {
+            Row() {
+              Text('默认语速')
+                .fontSize(fontSizes.sm)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.themeTextSec)
+                .layoutWeight(1)
+              Text(`${this.ttsRate}x`)
+                .fontSize(fontSizes.md)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.themePrimary)
+            }
+            .width('100%')
+            .margin({ bottom: spacing.sm })
+            .alignItems(VerticalAlign.Center)
+
+            Flex({ wrap: FlexWrap.Wrap }) {
+              ForEach(TTS_SPEED_OPTIONS, (rate: number) => {
+                Text(`${rate}x`)
+                  .fontSize(fontSizes.sm)
+                  .fontColor(Math.abs(this.ttsRate - rate) < 0.001 ? this.themePrimary : this.themeText)
+                  .fontWeight(Math.abs(this.ttsRate - rate) < 0.001 ? FontWeight.Medium : FontWeight.Normal)
+                  .width(60)
+                  .textAlign(TextAlign.Center)
+                  .padding({ top: spacing.sm, bottom: spacing.sm })
+                  .border({ width: 1, color: Math.abs(this.ttsRate - rate) < 0.001 ? this.themePrimary : this.themeBorder })
+                  .borderRadius(borderRadius.md)
+                  .backgroundColor(Math.abs(this.ttsRate - rate) < 0.001 ? this.themePrimary + '20' : this.themeBg)
+                  .margin({ right: spacing.sm, bottom: spacing.sm })
+                  .onClick((): void => {
+                    this.handleTtsRateChange(rate);
+                  })
+              }, (rate: number): string => `${rate}`)
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .padding(spacing.md)
+          .backgroundColor(this.themeSurface)
+          .borderRadius(borderRadius.lg)
+          .margin({ bottom: spacing.md })
+        }
+        .width('100%')
+        .padding(spacing.md)
+        .padding({ bottom: spacing.xl })
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
     }
     .width('100%')
     .height('100%')

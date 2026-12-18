@@ -145,7 +145,11 @@ interface CachedAudio {
 }
 
 export class TTSManager {
-  private api = getApiClient();
+  // 始终取当前全局 ApiClient：initApiClient() 会替换实例（登录、切换服务器地址），
+  // 不能在构造时缓存，否则长生命周期的 TTS 单例会一直请求旧地址（如 localhost）。
+  private get api() {
+    return getApiClient();
+  }
   private cfg: TTSConfig = {};
 
   private paragraphs: Paragraph[] = [];

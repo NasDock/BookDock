@@ -19,7 +19,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import TrackPlayer, { Event, usePlaybackState, useProgress } from 'react-native-track-player';
-import { useTtsThemeStore, useTTSStore } from '../stores';
+import { useTTSStore, useThemeStore } from '../stores';
 import { getTtsTheme, spacing, fontSizes, borderRadius } from '../utils/theme';
 import { getCoverImageUrl } from '../services/api';
 import type { RootStackParamList } from '../navigation/types';
@@ -28,8 +28,8 @@ import { synthesizeParagraphAudio, playParagraphAudio } from '../services/ttsAud
 export function TTSMiniPlayer() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const ttsStore = useTTSStore();
-  const ttsTheme = useTtsThemeStore((state) => state.ttsTheme);
-  const theme = getTtsTheme(ttsTheme === 'dark');
+  const actualTheme = useThemeStore((state) => state.actualTheme);
+  const theme = getTtsTheme(actualTheme === 'dark');
   const { width: screenWidth } = useWindowDimensions();
   const isWide = screenWidth > 600;
 

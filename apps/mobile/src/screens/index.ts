@@ -6,6 +6,8 @@ export { TTSScreen } from './TTSScreen';
 export { TTSReaderScreen } from './TTSReaderScreen';
 export { TTSTabScreen } from './TTSTabScreen';
 export { SettingsScreen } from './SettingsScreen';
+export { ReaderSettingsScreen } from './ReaderSettingsScreen';
+export { TTSSettingsScreen } from './TTSSettingsScreen';
 export { ProfileScreen } from './ProfileScreen';
 export { LoginScreen } from './LoginScreen';
 export { MemberLoginScreen } from './MemberLoginScreen';

@@ -15,6 +15,7 @@ import {
   TTSVoice,
   TtsProgressRecord,
 } from "@bookdock/api-client";
+import { pickDefaultVoiceId } from "@bookdock/tts";
 import { Ionicons } from "@expo/vector-icons";
 import { RouteProp, useNavigation, useRoute } from "@react-navigation/native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -43,7 +44,7 @@ import TrackPlayer, {
 } from "react-native-track-player";
 import type { RootStackParamList } from "../navigation/types";
 import { getCoverImageUrl } from "../services/api";
-import { useTtsThemeStore, useTTSStore } from "../stores";
+import { useTTSStore, useThemeStore } from "../stores";
 import {
   borderRadius,
   fontSizes,
@@ -151,9 +152,9 @@ export function TTSScreen() {
   const route = useRoute<TTSScreenRouteProp>();
   const { book, source, currentChapter } = route.params;
 
-  // 听书播放器主题：浅色 / 深色（与桌面端同源令牌）
-  const ttsTheme = useTtsThemeStore((state) => state.ttsTheme);
-  const theme = getTtsTheme(ttsTheme === "dark");
+  // 听书播放器明暗跟随全局「外观」主题（浅色 / 深色 / 跟随系统）
+  const actualTheme = useThemeStore((state) => state.actualTheme);
+  const theme = getTtsTheme(actualTheme === "dark");
   const onPrimary = getTtsOnPrimary(theme);
   const ttsStore = useTTSStore();
 
@@ -323,7 +324,10 @@ export function TTSScreen() {
         if (cancelled) return;
         const vs = (vRes.success && vRes.data) || [];
         setVoices(vs);
-        if (!voiceId && vs[0]) setVoiceId(vs[0].id);
+        // 默认音色优先云扬·陆(zh-CN-YunyangNeural)，不能直接取 vs[0]：
+        // Edge 返回的音色列表里 zh-HK（粤语）排在最前面。
+        const effectiveVoiceId = voiceId || pickDefaultVoiceId(vs);
+        if (!voiceId && vs.length > 0) setVoiceId(effectiveVoiceId);
 
         // Chapters
         console.log("[TTSScreen] Loading chapters for book:", book.id);
@@ -371,11 +375,11 @@ export function TTSScreen() {
           "resume:",
           resume,
           "voice:",
-          vs[0]?.id || voiceId,
+          effectiveVoiceId,
           "provider:",
           finalProvider,
         );
-        await loadChapter(startChapter, vs[0]?.id || voiceId, finalProvider, {
+        await loadChapter(startChapter, effectiveVoiceId, finalProvider, {
           skipEmpty: true,
           resume,
         });
@@ -411,7 +415,7 @@ export function TTSScreen() {
         const vs = (vRes.success && vRes.data) || [];
         setVoices(vs);
         if (!vs.find((v) => v.id === voiceId)) {
-          setVoiceId(vs[0]?.id || "");
+          setVoiceId(pickDefaultVoiceId(vs));
         }
       } catch {
         /* ignore */

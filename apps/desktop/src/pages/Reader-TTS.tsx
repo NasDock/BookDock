@@ -50,11 +50,7 @@ import React, {
   useState,
 } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import {
-  TTS_THEME_IDS,
-  useTtsThemeStore,
-  type TtsPlayerTheme,
-} from "../stores/ttsThemeStore";
+import { useThemeStore } from "../stores/authStore";
 import "../tts-player-themes.css";
 
 type PopoverKind = "speed" | "voice" | "settings" | "sleep";
@@ -112,11 +108,8 @@ export default function ReaderTTS() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  // 听书播放器主题：仅「浅色 / 深色」两项，独立驱动页面 data-theme
-  const ttsThemeRaw = useTtsThemeStore((s) => s.ttsTheme);
-  const ttsTheme: TtsPlayerTheme = TTS_THEME_IDS.includes(ttsThemeRaw)
-    ? ttsThemeRaw
-    : "light";
+  // 听书播放器明暗跟随全局「外观」主题（浅色 / 深色 / 跟随系统）
+  const ttsTheme = useThemeStore((s) => s.actualTheme);
 
   // ── Book + chapter state ─────────────────────────────────────────────
   const [book, setBook] = useState<Book | null>(null);
