@@ -51,21 +51,34 @@ export default function App() {
       try {
         setLoading(true);
 
-        // Preload icon fonts to prevent glyph map null errors
-        await Font.loadAsync(Ionicons.font);
+        // 先用默认地址同步初始化一次，保证在任何 await 之前 getApiClient()
+        // 就可用（启动页 3s 兜底超时提前放行时也不会出现未初始化异常）。
+        const applyApiClient = (baseURL: string) => {
+          setApiBaseUrl(baseURL);
+          initApiClient({
+            baseURL,
+            getAuthToken: () => useAuthStore.getState().token || null,
+            onAuthError: () => {
+              useAuthStore.getState().logout();
+            },
+          });
+        };
+        applyApiClient(DEFAULT_API_BASE_URL);
 
-        // 启动只用缓存地址做本地初始化；网络探测/token 验证/权限弹窗全部移到后台
-        savedAddress = await getSavedApiBaseUrl(DEFAULT_API_BASE_URL);
-        setApiBaseUrl(savedAddress);
-        initApiClient({
-          baseURL: savedAddress,
-          getAuthToken: () => useAuthStore.getState().token || null,
-          onAuthError: () => {
-            useAuthStore.getState().logout();
-          },
-        });
+        // 再读取缓存地址覆盖；随后预加载字体（失败不影响 API 初始化）。
+        savedAddress = await getSavedApiBaseUrl(DEFAULT_API_BASE_URL).catch(
+          () => DEFAULT_API_BASE_URL,
+        );
+        applyApiClient(savedAddress);
 
         console.log('[App] API base URL (cached):', savedAddress);
+
+        // Preload icon fonts to prevent glyph map null errors (failure is non-fatal)
+        try {
+          await Font.loadAsync(Ionicons.font);
+        } catch (fontError) {
+          console.warn('[App] Icon font preload failed:', fontError);
+        }
       } catch (error) {
         console.error('Failed to initialize app:', error);
       } finally {

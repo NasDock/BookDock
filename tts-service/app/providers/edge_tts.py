@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import Optional
 
 from .base import TTSProvider, VoiceInfo, ProviderError
@@ -18,6 +19,46 @@ logger = logging.getLogger("tts.edge")
 # via `edge_tts.list_voices()` so this is just a sensible default
 # filter for languages commonly used in BookDock.
 DEFAULT_VOICE_LANGUAGES = {"en", "zh", "ja", "ko", "es", "fr", "de", "ru", "it"}
+
+# 在线音色列表拉取超时（秒）。微软 voices/list 端点在部分网络环境会
+# 长时间无响应或被 403/429 拒绝，超时后直接回退到内置中文音色表。
+VOICE_LIST_FETCH_TIMEOUT = 8.0
+# 成功拉取的缓存时长（秒）；失败回退的内置表缓存较短，便于稍后重试在线列表。
+VOICE_CACHE_TTL = 6 * 3600
+VOICE_FALLBACK_TTL = 300
+
+# 内置中文音色回退表（与 server 端 EDGE_FALLBACK_VOICES 保持一致）。
+# (ShortName, Locale, Gender)
+_FALLBACK_ZH_VOICES: list[tuple[str, str, str]] = [
+    ("zh-CN-XiaoxiaoNeural", "zh-CN", "female"),
+    ("zh-CN-XiaoyiNeural", "zh-CN", "female"),
+    ("zh-CN-YunjianNeural", "zh-CN", "male"),
+    ("zh-CN-YunxiNeural", "zh-CN", "male"),
+    ("zh-CN-YunxiaNeural", "zh-CN", "male"),
+    ("zh-CN-YunyangNeural", "zh-CN", "male"),
+    ("zh-CN-XiaochenNeural", "zh-CN", "female"),
+    ("zh-CN-XiaohanNeural", "zh-CN", "female"),
+    ("zh-CN-XiaomengNeural", "zh-CN", "female"),
+    ("zh-CN-XiaomoNeural", "zh-CN", "female"),
+    ("zh-CN-XiaoqiuNeural", "zh-CN", "female"),
+    ("zh-CN-XiaoruiNeural", "zh-CN", "female"),
+    ("zh-CN-XiaoshuangNeural", "zh-CN", "female"),
+    ("zh-CN-XiaoyanNeural", "zh-CN", "female"),
+    ("zh-CN-XiaoyouNeural", "zh-CN", "female"),
+    ("zh-CN-XiaozhenNeural", "zh-CN", "female"),
+    ("zh-CN-YunfengNeural", "zh-CN", "male"),
+    ("zh-CN-YunhaoNeural", "zh-CN", "male"),
+    ("zh-CN-YunyeNeural", "zh-CN", "male"),
+    ("zh-CN-YunzeNeural", "zh-CN", "male"),
+    ("zh-CN-XiaobeiNeural", "zh-CN", "female"),
+    ("zh-CN-XiaoniNeural", "zh-CN", "female"),
+    ("zh-HK-HiuGaaiNeural", "zh-HK", "female"),
+    ("zh-HK-HiuMaanNeural", "zh-HK", "female"),
+    ("zh-HK-WanLungNeural", "zh-HK", "male"),
+    ("zh-TW-HsiaoChenNeural", "zh-TW", "female"),
+    ("zh-TW-HsiaoYuNeural", "zh-TW", "female"),
+    ("zh-TW-YunJheNeural", "zh-TW", "male"),
+]
 
 
 # ─── Friendly display names for Chinese Edge voices ─────────────────────
@@ -121,62 +162,107 @@ class EdgeTTSProvider(TTSProvider):
 
     # Cached voice list, populated on first list_voices() call.
     _voice_cache: Optional[list[VoiceInfo]] = None
+    _voice_cache_at: float = 0.0
+    _voice_from_fallback: bool = False
     _voice_lock = asyncio.Lock()
+
+    @staticmethod
+    def _parse_live_voices(raw: list[dict]) -> list[VoiceInfo]:
+        parsed: list[VoiceInfo] = []
+        for v in raw:
+            short = v.get("ShortName", "")
+            locale = v.get("Locale", "")
+            gender = (v.get("Gender") or "Neutral").lower()
+            # Only show Chinese-region voices (mainland / HK / TW). Other
+            # locales (en, ja, ko, ...) are hidden to keep the picker
+            # focused on BookDock's primary language.
+            if not locale.lower().startswith("zh"):
+                continue
+            # Replace the verbose default FriendlyName with a short
+            # "晓晓·陆" style name for Chinese voices we recognise. The
+            # voice `id` (ShortName) is left unchanged so clients can
+            # still pass it to /synthesize directly.
+            friendly = _friendly_zh_voice_name(short, locale)
+            if not friendly:
+                friendly = v.get("FriendlyName", short)
+            parsed.append(
+                VoiceInfo(
+                    id=short,
+                    name=friendly,
+                    language=locale,
+                    gender=gender,
+                    description=f"Microsoft Edge TTS — {locale}",
+                )
+            )
+        # 大陆普通话排在最前，港/台靠后，便于用户选择。
+        parsed.sort(key=lambda v: 0 if v.language.lower().startswith("zh-cn") else 1)
+        return parsed
+
+    @classmethod
+    def _fallback_voices(cls) -> list[VoiceInfo]:
+        voices: list[VoiceInfo] = []
+        for short, locale, gender in _FALLBACK_ZH_VOICES:
+            friendly = _friendly_zh_voice_name(short, locale) or short
+            voices.append(
+                VoiceInfo(
+                    id=short,
+                    name=friendly,
+                    language=locale,
+                    gender=gender,
+                    description=f"Microsoft Edge TTS — {locale}",
+                )
+            )
+        return voices
+
+    async def _load_voices(self) -> list[VoiceInfo]:
+        now = time.monotonic()
+        ttl = VOICE_FALLBACK_TTL if self._voice_from_fallback else VOICE_CACHE_TTL
+        if self._voice_cache is not None and now - self._voice_cache_at < ttl:
+            return self._voice_cache
+
+        async with self._voice_lock:
+            now = time.monotonic()
+            ttl = VOICE_FALLBACK_TTL if self._voice_from_fallback else VOICE_CACHE_TTL
+            if self._voice_cache is not None and now - self._voice_cache_at < ttl:
+                return self._voice_cache
+
+            try:
+                import edge_tts
+            except ImportError as exc:
+                raise ProviderError(
+                    "edge-tts package not installed", status_code=500, provider=self.name
+                ) from exc
+
+            try:
+                raw = await asyncio.wait_for(
+                    edge_tts.list_voices(), timeout=VOICE_LIST_FETCH_TIMEOUT
+                )
+                parsed = self._parse_live_voices(raw)
+                if not parsed:
+                    raise ValueError("live Edge voice list is empty")
+                self._voice_cache = parsed
+                self._voice_from_fallback = False
+                logger.info("Loaded %d Edge voices from Microsoft", len(parsed))
+            except Exception as exc:
+                # 微软音色列表接口在部分网络环境会超时 / 403 / 返回空；
+                # 此时回退到内置中文音色表，保证前端音色选择可用。
+                logger.warning(
+                    "Failed to list Edge voices (%s: %s); falling back to built-in list",
+                    type(exc).__name__,
+                    exc,
+                )
+                self._voice_cache = self._fallback_voices()
+                self._voice_from_fallback = True
+            self._voice_cache_at = time.monotonic()
+            return self._voice_cache
 
     async def list_voices(self, language: Optional[str] = None) -> list[VoiceInfo]:
         """Return all Edge voices (optionally filtered by language prefix)."""
-        if self._voice_cache is None:
-            async with self._voice_lock:
-                if self._voice_cache is None:
-                    try:
-                        import edge_tts
-                    except ImportError as exc:
-                        raise ProviderError(
-                            "edge-tts package not installed", status_code=500, provider=self.name
-                        ) from exc
-                    try:
-                        raw = await edge_tts.list_voices()
-                    except Exception as exc:
-                        raise ProviderError(
-                            f"Failed to list Edge voices: {exc}", status_code=502, provider=self.name
-                        ) from exc
-                    parsed: list[VoiceInfo] = []
-                    for v in raw:
-                        short = v.get("ShortName", "")
-                        locale = v.get("Locale", "")
-                        gender = (v.get("Gender") or "Neutral").lower()
-                        # Only show Chinese-region voices (mainland / HK /
-                        # TW). Other locales (en, ja, ko, ...) are hidden
-                        # to keep the picker focused on BookDock's primary
-                        # language.
-                        if not locale.lower().startswith("zh"):
-                            continue
-                        # Replace the verbose default FriendlyName
-                        # ("Microsoft Server Speech Text to Speech Voice
-                        # (zh-CN, XiaoxiaoNeural)") with a short
-                        # "晓晓·陆" style name for Chinese voices we
-                        # recognise. The voice `id` (ShortName) is left
-                        # unchanged so clients can still pass it to
-                        # /synthesize directly.
-                        friendly = _friendly_zh_voice_name(short, locale)
-                        if not friendly:
-                            friendly = v.get("FriendlyName", short)
-                        parsed.append(
-                            VoiceInfo(
-                                id=short,
-                                name=friendly,
-                                language=locale,
-                                gender=gender,
-                                description=f"Microsoft Edge TTS — {locale}",
-                            )
-                        )
-                    self._voice_cache = parsed
-                    logger.info("Loaded %d Edge voices", len(parsed))
-
+        voices = await self._load_voices()
         if language:
             lang = language.lower()
-            return [v for v in self._voice_cache if v.language.lower().startswith(lang)]
-        return list(self._voice_cache)
+            return [v for v in voices if v.language.lower().startswith(lang)]
+        return list(voices)
 
     async def synthesize(
         self,

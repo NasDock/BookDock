@@ -37,6 +37,59 @@ import {
     TtsVoiceDto,
 } from './dto/tts.dto';
 
+export interface TtsVoiceItem {
+  id: string;
+  name: string;
+  language: string;
+  gender: string;
+  description?: string;
+  sample_rate?: number;
+}
+
+/**
+ * 内置 Edge 中文音色回退表（与 tts-service/app/providers/edge_tts.py 的
+ * _FALLBACK_ZH_VOICES 保持一致）。当 Python tts-service 不可达、超时或
+ * 微软音色列表接口被限流/拒绝时，直接返回这份静态列表，保证前端音色选择
+ * 始终可用（合成时仍可正常调用 Edge TTS）。
+ */
+const EDGE_FALLBACK_VOICES: TtsVoiceItem[] = [
+  { id: 'zh-CN-XiaoxiaoNeural', name: '晓晓·陆', language: 'zh-CN', gender: 'female' },
+  { id: 'zh-CN-XiaoyiNeural', name: '晓伊·陆', language: 'zh-CN', gender: 'female' },
+  { id: 'zh-CN-YunjianNeural', name: '云健·陆', language: 'zh-CN', gender: 'male' },
+  { id: 'zh-CN-YunxiNeural', name: '云希·陆', language: 'zh-CN', gender: 'male' },
+  { id: 'zh-CN-YunxiaNeural', name: '云夏·陆', language: 'zh-CN', gender: 'male' },
+  { id: 'zh-CN-YunyangNeural', name: '云扬·陆', language: 'zh-CN', gender: 'male' },
+  { id: 'zh-CN-XiaochenNeural', name: '晓辰·陆', language: 'zh-CN', gender: 'female' },
+  { id: 'zh-CN-XiaohanNeural', name: '晓涵·陆', language: 'zh-CN', gender: 'female' },
+  { id: 'zh-CN-XiaomengNeural', name: '晓梦·陆', language: 'zh-CN', gender: 'female' },
+  { id: 'zh-CN-XiaomoNeural', name: '晓墨·陆', language: 'zh-CN', gender: 'female' },
+  { id: 'zh-CN-XiaoqiuNeural', name: '晓秋·陆', language: 'zh-CN', gender: 'female' },
+  { id: 'zh-CN-XiaoruiNeural', name: '晓睿·陆', language: 'zh-CN', gender: 'female' },
+  { id: 'zh-CN-XiaoshuangNeural', name: '晓双·陆', language: 'zh-CN', gender: 'female' },
+  { id: 'zh-CN-XiaoyanNeural', name: '晓颜·陆', language: 'zh-CN', gender: 'female' },
+  { id: 'zh-CN-XiaoyouNeural', name: '晓悠·陆', language: 'zh-CN', gender: 'female' },
+  { id: 'zh-CN-XiaozhenNeural', name: '晓甄·陆', language: 'zh-CN', gender: 'female' },
+  { id: 'zh-CN-YunfengNeural', name: '云枫·陆', language: 'zh-CN', gender: 'male' },
+  { id: 'zh-CN-YunhaoNeural', name: '云浩·陆', language: 'zh-CN', gender: 'male' },
+  { id: 'zh-CN-YunyeNeural', name: '云野·陆', language: 'zh-CN', gender: 'male' },
+  { id: 'zh-CN-YunzeNeural', name: '云泽·陆', language: 'zh-CN', gender: 'male' },
+  { id: 'zh-CN-XiaobeiNeural', name: '晓北·陆', language: 'zh-CN', gender: 'female' },
+  { id: 'zh-CN-XiaoniNeural', name: '晓妮·陆', language: 'zh-CN', gender: 'female' },
+  { id: 'zh-HK-HiuGaaiNeural', name: '晓佳·港', language: 'zh-HK', gender: 'female' },
+  { id: 'zh-HK-HiuMaanNeural', name: '晓曼·港', language: 'zh-HK', gender: 'female' },
+  { id: 'zh-HK-WanLungNeural', name: '云龙·港', language: 'zh-HK', gender: 'male' },
+  { id: 'zh-TW-HsiaoChenNeural', name: '晓臻·台', language: 'zh-TW', gender: 'female' },
+  { id: 'zh-TW-HsiaoYuNeural', name: '晓雨·台', language: 'zh-TW', gender: 'female' },
+  { id: 'zh-TW-YunJheNeural', name: '云哲·台', language: 'zh-TW', gender: 'male' },
+].map((v) => ({
+  ...v,
+  description: `Microsoft Edge TTS — ${v.language}`,
+}));
+
+const VOICES_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const VOICES_FALLBACK_TTL_MS = 60 * 1000;
+const PROVIDERS_CACHE_TTL_MS = 60 * 1000;
+
 @Injectable()
 export class TtsService {
   private readonly logger = new Logger(TtsService.name);
@@ -46,6 +99,13 @@ export class TtsService {
   private cacheDir: string;
   private readonly maxTextLength: number;
   private readonly timeoutMs: number;
+
+  private readonly voicesCache = new Map<
+    string,
+    { voices: TtsVoiceItem[]; expiresAt: number }
+  >();
+  private providersCache: { data: { providers: any[]; default?: string }; expiresAt: number } | null =
+    null;
 
   constructor(
     @Inject(PRISMA_CLIENT) private readonly prisma: PrismaClient,
@@ -171,26 +231,80 @@ export class TtsService {
 
   // ─── Providers / voices proxy ────────────────────────────────────────────
   async getProviders(): Promise<{ providers: any[]; default?: string }> {
+    const now = Date.now();
+    if (this.providersCache && this.providersCache.expiresAt > now) {
+      return this.providersCache.data;
+    }
     try {
       const resp = await axios.get(`${this.ttsServiceUrl}/providers`, { timeout: 5000 });
-      return resp.data;
+      const data = resp.data;
+      if (data && Array.isArray(data.providers)) {
+        this.providersCache = {
+          data,
+          expiresAt: now + PROVIDERS_CACHE_TTL_MS,
+        };
+        return data;
+      }
     } catch (err) {
       this.logger.error(`Failed to list TTS providers: ${(err as Error).message}`);
-      return { providers: [] };
     }
+    // Python 服务不可达时兜底返回 Edge，避免前端服务商列表为空。
+    return {
+      providers: [{ name: 'edge', enabled: true, status: 'degraded' }],
+      default: 'edge',
+    };
   }
 
-  async getVoicesByProvider(provider: string, language?: string): Promise<Array<{id: string; name: string; language: string; gender: string; description?: string; sample_rate?: number}>> {
+  private _fallbackVoicesForProvider(provider: string, language?: string): TtsVoiceItem[] {
+    if (provider !== 'edge') return [];
+    if (!language) return EDGE_FALLBACK_VOICES;
+    const lang = language.toLowerCase();
+    return EDGE_FALLBACK_VOICES.filter((v) => v.language.toLowerCase().startsWith(lang));
+  }
+
+  async getVoicesByProvider(
+    provider: string,
+    language?: string,
+  ): Promise<TtsVoiceItem[]> {
+    const cacheKey = `${provider}|${(language || '').toLowerCase()}`;
+    const now = Date.now();
+    const cached = this.voicesCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      return cached.voices;
+    }
+
+    let voices: TtsVoiceItem[] | null = null;
+    let isFallback = false;
     try {
       const resp = await axios.get(`${this.ttsServiceUrl}/providers/${provider}/voices`, {
         params: language ? { language } : undefined,
-        timeout: 15000,
+        timeout: 10000,
       });
-      return (resp.data?.voices || []) as Array<{id: string; name: string; language: string; gender: string; description?: string; sample_rate?: number}>;
+      const raw = resp.data?.voices;
+      if (Array.isArray(raw) && raw.length > 0) {
+        voices = raw as TtsVoiceItem[];
+      }
     } catch (err) {
       this.logger.error(`Failed to list voices for ${provider}: ${(err as Error).message}`);
-      return [];
     }
+
+    if (!voices || voices.length === 0) {
+      // Python 服务不可达/超时或返回空列表时，回退到内置中文音色表，
+      // 保证设置页与听书页音色选择可用。
+      voices = this._fallbackVoicesForProvider(provider, language);
+      isFallback = true;
+      if (voices.length > 0) {
+        this.logger.warn(
+          `Using built-in fallback voices for provider ${provider} (${voices.length} voices)`,
+        );
+      }
+    }
+
+    this.voicesCache.set(cacheKey, {
+      voices,
+      expiresAt: now + (isFallback ? VOICES_FALLBACK_TTL_MS : VOICES_CACHE_TTL_MS),
+    });
+    return voices;
   }
 
   // ─── Backwards-compatible /synthesize wrapper (old single-blob API) ──────
