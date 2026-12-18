@@ -189,7 +189,7 @@ RUN chmod +x /app/start.sh
 
 # Health check for API
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD wget -q --spider http://localhost:8088/health || exit 1
+    CMD wget -q --spider http://localhost:8088/api/health || exit 1
 
 EXPOSE 8088
 

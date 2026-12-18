@@ -1411,7 +1411,8 @@ export class BooksService implements OnModuleInit {
     return {
       totalBooks,
       totalFormats,
-      totalSize: totalSizeResult._sum.fileSize || BigInt(0),
+      // Prisma 的 fileSize 是 BigInt，直接返回会导致 JSON 序列化 500（Do not know how to serialize a BigInt）
+      totalSize: Number(totalSizeResult._sum.fileSize ?? 0),
       recentBooks: recentBooks.map((b) => this.toBookResponse(b)),
     };
   }

@@ -34,6 +34,7 @@ const TOKEN_RESTRICTED_EXACT = [
  */
 const PUBLIC_PATHS = new Set([
   '/api/health',
+  '/hello',
   '/api/docs',
   '/api/auth/register',
   '/api/auth/login',

@@ -1,4 +1,4 @@
-import { Logger, ValidationPipe } from '@nestjs/common';
+import { Logger, RequestMethod, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import * as express from 'express';
@@ -7,6 +7,13 @@ import { join, resolve } from 'path';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
+
+// Prisma 的 BigInt 字段（如 Book.fileSize）默认无法被 JSON.stringify 序列化，
+// 未显式转换时接口会抛 "Do not know how to serialize a BigInt" 返回 500。
+// 业务层仍应显式转 number，这里作为全局兜底避免同类问题。
+(BigInt.prototype as unknown as { toJSON: () => number }).toJSON = function () {
+  return Number(this);
+};
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -47,7 +54,10 @@ async function bootstrap() {
   app.use('/audio', express.static(ttsAudioPath));
 
   // Global prefix
-  app.setGlobalPrefix('api');
+  // /hello 是桌面/移动/鸿蒙端登录前连通性探测地址，保持根路径不带 /api 前缀
+  app.setGlobalPrefix('api', {
+    exclude: [{ path: 'hello', method: RequestMethod.GET }],
+  });
 
   // CORS
   const corsOrigins = process.env.CORS_ORIGINS || '*';

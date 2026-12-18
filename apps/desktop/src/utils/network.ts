@@ -101,7 +101,9 @@ export async function checkServerConnectivity(address: string): Promise<boolean>
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 3000);
 
-    const response = await fetch(`${address.replace(/\/+$/, '')}/hello`, {
+    // 配置保存时带 /api 后缀，探测 /hello 需要回到服务根地址（与 mobile/hm 端一致）
+    const baseUrl = address.trim().replace(/\/+$/, '').replace(/\/api$/, '');
+    const response = await fetch(`${baseUrl}/hello`, {
       method: 'GET',
       signal: controller.signal,
       // Allow CORS errors to pass through if server responds
