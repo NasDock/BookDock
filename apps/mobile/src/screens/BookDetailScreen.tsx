@@ -71,6 +71,7 @@ export function BookDetailScreen() {
   const [chapters, setChapters] = useState<{ title: string; index: number }[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isFavorite, setIsFavorite] = useState(false);
+  const [favoritePending, setFavoritePending] = useState(false);
   const [descExpanded, setDescExpanded] = useState(false);
   const [showAllChapters, setShowAllChapters] = useState(false);
   const [collections, setCollections] = useState<Collection[]>([]);
@@ -140,19 +141,24 @@ export function BookDetailScreen() {
   }, [navigation, book]);
 
   const handleToggleFavorite = useCallback(async () => {
+    if (favoritePending) return;
+    setFavoritePending(true);
     try {
       const api = getApiClient();
-      if (isFavorite) {
-        await api.removeFavorite(book.id);
-        setIsFavorite(false);
+      const res = isFavorite
+        ? await api.removeFavorite(book.id)
+        : await api.addFavorite(book.id);
+      if (res.success) {
+        setIsFavorite(!isFavorite);
       } else {
-        await api.addFavorite(book.id);
-        setIsFavorite(true);
+        Alert.alert('提示', res.message || res.error || '操作失败');
       }
-    } catch {
-      Alert.alert('错误', '操作失败');
+    } catch (err: any) {
+      Alert.alert('错误', err?.response?.data?.message || '操作失败');
+    } finally {
+      setFavoritePending(false);
     }
-  }, [book.id, isFavorite]);
+  }, [book.id, isFavorite, favoritePending]);
 
   const handleBack = useCallback(() => {
     navigation.goBack();

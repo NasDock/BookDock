@@ -572,7 +572,7 @@ export class ApiClient {
   }
 
   async checkFavorite(bookId: string): Promise<ApiResponse<FavoriteCheckResponse>> {
-    return this.request(http.RequestMethod.GET, `/favorites/${bookId}/check`);
+    return this.request(http.RequestMethod.GET, `/favorites/check/${bookId}`);
   }
 
   async addFavorite(bookId: string): Promise<ApiResponse<void>> {

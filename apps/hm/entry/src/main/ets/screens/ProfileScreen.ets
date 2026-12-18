@@ -58,6 +58,8 @@ interface RouteCollectionParams {
 
 @Component
 export struct ProfileScreen {
+  // 父级 MainTabNavigator 在切回「我的」Tab / 从详情页返回时递增，触发重新拉取收藏等数据
+  @Prop @Watch('onRefreshTick') refreshTick: number = 0;
   @State private activeTab: TabKey = 'collections';
   @State private collections: Collection[] = [];
   @State private favorites: Book[] = [];
@@ -95,6 +97,10 @@ export struct ProfileScreen {
     void this.fetchAll();
     void this.fetchReadingSummary();
     void this.authStore.refreshVipStatus();
+  }
+
+  onRefreshTick(): void {
+    void this.fetchAll();
   }
 
   aboutToDisappear(): void {
@@ -477,6 +483,9 @@ export struct ProfileScreen {
     })
     .onClick((): void => {
       this.activeTab = key;
+      if (key === 'favorites') {
+        void this.fetchAll();
+      }
     })
   }
 

@@ -87,6 +87,7 @@ export default function BookDetail() {
   );
   const [isLoading, setIsLoading] = useState(true);
   const [isFavorite, setIsFavorite] = useState(false);
+  const [favoritePending, setFavoritePending] = useState(false);
   const [descExpanded, setDescExpanded] = useState(false);
   const [showAllChapters, setShowAllChapters] = useState(false);
   const [collections, setCollections] = useState<Collection[]>([]);
@@ -163,20 +164,24 @@ export default function BookDetail() {
   }, [navigate, book]);
 
   const handleToggleFavorite = useCallback(async () => {
-    if (!book) return;
+    if (!book || favoritePending) return;
+    setFavoritePending(true);
     try {
       const api = getApiClient();
-      if (isFavorite) {
-        await api.removeFavorite(book.id);
-        setIsFavorite(false);
+      const res = isFavorite
+        ? await api.removeFavorite(book.id)
+        : await api.addFavorite(book.id);
+      if (res.success) {
+        setIsFavorite(!isFavorite);
       } else {
-        await api.addFavorite(book.id);
-        setIsFavorite(true);
+        alert(res.message || res.error || "操作失败");
       }
-    } catch {
-      alert("操作失败");
+    } catch (err: any) {
+      alert(err?.response?.data?.message || "操作失败");
+    } finally {
+      setFavoritePending(false);
     }
-  }, [book, isFavorite]);
+  }, [book, isFavorite, favoritePending]);
 
   const handleOpenCollectionModal = useCallback(async () => {
     try {

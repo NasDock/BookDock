@@ -75,6 +75,7 @@ export struct BookDetailScreen {
   @State private newCollectionName: string = '';
   @State private addingCollectionId: string | null = null;
   @State private showMoreMenu: boolean = false;
+  private favoritePending: boolean = false;
   // 横屏:封面放左、信息放右(对齐 mobile isLandscape 分支)
   @State private isLandscape: boolean = false;
   private orientationListener: mediaquery.MediaQueryListener | null = null;
@@ -179,17 +180,24 @@ export struct BookDetailScreen {
   }
 
   private async handleToggleFavorite(): Promise<void> {
+    if (this.favoritePending) {
+      return;
+    }
+    this.favoritePending = true;
     try {
       const api = getApiClient();
-      if (this.isFavorite) {
-        await api.removeFavorite(this.book.id);
-        this.isFavorite = false;
+      const res: ApiResponse<void> = this.isFavorite
+        ? await api.removeFavorite(this.book.id)
+        : await api.addFavorite(this.book.id);
+      if (res.success) {
+        this.isFavorite = !this.isFavorite;
       } else {
-        await api.addFavorite(this.book.id);
-        this.isFavorite = true;
+        promptAction.showToast({ message: res.message || res.error || '操作失败', duration: 1500 });
       }
     } catch {
       promptAction.showToast({ message: '操作失败', duration: 1500 });
+    } finally {
+      this.favoritePending = false;
     }
   }
 

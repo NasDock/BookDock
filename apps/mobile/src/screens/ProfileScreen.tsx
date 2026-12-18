@@ -6,7 +6,7 @@ import {
 } from "@bookdock/api-client";
 import { AntDesign, Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useNavigation } from "@react-navigation/native";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { LinearGradient } from "expo-linear-gradient";
 import {
@@ -131,9 +131,12 @@ export function ProfileScreen() {
     }
   }, []);
 
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+  // 每次进入「我的」页（切 Tab 或从书籍详情返回）都刷新收藏/书单/笔记，避免停留在旧数据
+  useFocusEffect(
+    useCallback(() => {
+      fetchData();
+    }, [fetchData])
+  );
 
   const inProgressBooks = useMemo(
     () =>
