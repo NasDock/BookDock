@@ -48,7 +48,7 @@ docker-compose logs -f api
         ┌──────▼──────┐   ┌──────▼──────┐
         │  API Server │   │  TTS Service│
         │   (NestJS)  │   │   (Python)  │
-        │   :3000     │   │   :5000     │
+        │   :3000     │   │   :5001     │
         └──────┬──────┘   └─────────────┘
                │
      ┌─────────┼─────────┐
@@ -187,7 +187,7 @@ services:
   tts:
     image: bookdock-tts:latest
     ports:
-      - "5000:5000"
+      - "5001:5001"
 
   postgres:
     image: postgres:16-alpine
@@ -267,7 +267,7 @@ PORT=3000
 2. 选择 Python runtime
 3. 设置构建命令：`pip install -r requirements.txt`
 4. 设置启动命令：`python tts-service/tts_service.py`
-5. 添加环境变量（端口 5000）
+5. 添加环境变量（端口 5001）
 
 ---
 
@@ -286,7 +286,7 @@ PORT=3000
 
 - 创建 **Private Service**（Python）
 - Start Command: `python tts_service.py`
-- 暴露端口 5000
+- 暴露端口 5001
 
 ---
 

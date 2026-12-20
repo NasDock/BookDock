@@ -109,3 +109,25 @@ test('默认 TTS 配置指向 5001（避开 macOS AirPlay 占用的 5000）且 t
   );
   assert.match(mainPy, /os\.environ\.get\("TTS_PORT", "5001"\)/);
 });
+
+test('GET /api/tts/health 与 /api/health 同为公开探针：无 token 放行，普通 TTS 接口仍需鉴权', async () => {
+  const { UnauthorizedException } = require('@nestjs/common');
+  const { ApiTokenGuard } = require('../dist/common/guards/api-token.guard.js');
+  const guard = new ApiTokenGuard({}, {}, { get: () => undefined });
+  const makeCtx = (url) => ({
+    getType: () => 'http',
+    switchToHttp: () => ({
+      getRequest: () => ({ originalUrl: url, headers: {}, query: {} }),
+    }),
+  });
+
+  // 文档排查命令 `curl http://localhost:8088/api/tts/health` 不带 token，必须放行
+  assert.equal(await guard.canActivate(makeCtx('/api/tts/health')), true);
+  assert.equal(await guard.canActivate(makeCtx('/api/tts/health?verbose=1')), true);
+
+  // 其他 TTS 接口仍受全局鉴权保护
+  await assert.rejects(
+    () => guard.canActivate(makeCtx('/api/tts/voices')),
+    (err) => err instanceof UnauthorizedException,
+  );
+});

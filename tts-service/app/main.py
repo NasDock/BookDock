@@ -71,18 +71,30 @@ class VoicesResponse(BaseModel):
     voices: list[dict]
 
 
+def _compute_health_status(provider_info: list[dict]) -> str:
+    """聚合 provider 健康状态。
+
+    - 至少一个 provider 为 ok，且其余仅处于 disabled / needs_config（可选但未配置）
+      时，服务整体为 ok；避免默认开启但未填 key 的 mi/mimo 把可用服务误报为 degraded。
+    - 没有任何 ok provider，或出现异常状态时，返回 degraded。
+    """
+    statuses = [info.get("status") for info in provider_info]
+    if "ok" not in statuses:
+        return "degraded"
+    if any(status not in ("ok", "disabled", "needs_config") for status in statuses):
+        return "degraded"
+    return "ok"
+
+
 @app.get("/health", response_model=HealthResponse)
 async def health() -> HealthResponse:
     reg = get_registry()
     provider_info: list[dict] = []
-    overall_ok = True
     for prov in reg.all():
         info = await prov.health()
         provider_info.append(info)
-        if info.get("status") not in ("ok", "disabled"):
-            overall_ok = False
     return HealthResponse(
-        status="ok" if overall_ok else "degraded",
+        status=_compute_health_status(provider_info),
         providers=provider_info,
     )
 
