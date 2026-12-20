@@ -3,7 +3,7 @@
 ## 架构事实
 - **Monorepo**：pnpm workspace，apps/{desktop,server,mobile,hm} + packages/*。
 - **desktop 基座**：Tauri 2（Rust `apps/desktop/src-tauri/`），2026-12-09 从 Electron 迁回。
-  - 前端通过 `apps/desktop/src/desktop/tauriBridge.ts` 注入 `window.electron` 兼容桥调用 Tauri 命令；业务代码（useDesktopCommands/WindowTitleBar/App）无需区分基座。改通信前先看这个桥。
+  - 前端通过 `apps/desktop/src/desktop/tauriBridge.ts` 注入 `window.desktopBridge` 桥调用 Tauri 命令；业务代码（useDesktopCommands/WindowTitleBar/App）无需区分基座。改通信前先看这个桥。
   - 新增 Rust command 时：在 `src-tauri/src/lib.rs` 加 `#[tauri::command]` 并注册到 generate_handler；前端参数 camelCase 会自动转 snake_case。
   - 桌面启动：`pnpm --filter @bookdock/desktop run tauri:dev`；原生包 `tauri:build`。`pnpm build` 只构建前端静态资源。
   - Rust 端 tauri 2.13，JS @tauri-apps/* 2.10.x，2.x IPC 向后兼容。

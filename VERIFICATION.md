@@ -37,7 +37,7 @@ _验收人: product-manager (自动化验收)_
 | 平台 | 状态 | 说明 |
 |------|------|------|
 | Web 应用 | ✅ | Vite + React + TailwindCSS + PWA |
-| 桌面应用 | ✅ | Electron + React，11个页面/屏幕 |
+| 桌面应用 | ✅ | Tauri 2 + React，11个页面/屏幕 |
 | 移动端 | ✅ | React Native (Expo)，12个屏幕 |
 | PWA 离线 | ✅ | vite-plugin-pwa + Service Worker |
 | NAS 集成 | ✅ | WebDAV/SMB/FTP 包已完成 |

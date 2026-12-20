@@ -52,20 +52,18 @@ _数据来源：GitHub Issues（NasDock/BookDock）、`VERIFICATION.md`（2026-0
 
 ### P2 — 技术债 / 仓库卫生
 
-#### 4. Tauri / socket.io 残留依赖与实际 Electron 基座并存
+#### 4. Tauri 迁移已落地，仅余 `socket.io-client` 残留
 
-- 位置：`apps/desktop/package.json`（`@tauri-apps/*` 一批依赖、`tauri` script、`socket.io-client`）
-- `AGENTS.md` 明确：server 无 WebSocket 网关，同步走 REST，实际打包用 electron-builder。
-- **注意**：git 历史中存在一条 Tauri 迁移分支（`75f487f refactor(desktop): 迁移 Electron 基座到 Tauri 2`），说明团队可能正在评估迁移。**不要直接删**，需要先与维护者确认方向：要么删除残留依赖，要么正式合并 Tauri 分支并更新 AGENTS.md。
+- 桌面端已切换为 Tauri 2（`apps/desktop/src-tauri/`），`@tauri-apps/*` 依赖与 `tauri` script 均为正常依赖，不再是残留。
+- `apps/desktop/package.json` 中的 `socket.io-client` 仍无使用场景（server 无 WebSocket 网关，同步走 REST），可删除。
 
-#### 5. 构建产物被 git 跟踪
+#### 5. 构建产物未入库（已完成清理）
 
-- `apps/desktop/dist-electron/main.js`、`preload.mjs` 在版本库中且当前有未提交修改。
-- **建议**：将 `dist-electron/` 加入 `.gitignore` 并从索引移除（`git rm -r --cached`），避免构建噪音污染 diff。
+- `dist-electron/` 已不存在且不再被 `.gitignore` 忽略；构建产物统一由 `dist/`、`src-tauri/target/` 等忽略规则覆盖。
 
-#### 6. `docs/ARCHITECTURE.md` 严重过时
+#### 6. `docs/ARCHITECTURE.md` 部分过时
 
-- 内容仍写 apps/web、Tauri、PostgreSQL、Turborepo，与现状（desktop Electron、SQLite、纯 pnpm workspace）完全不符。
+- 仍写 apps/web、PostgreSQL、Turborepo，与现状（`apps/desktop`、SQLite、纯 pnpm workspace）不符；Tauri 桌面壳已是现状。
 - **建议**：重写或直接删除，以 AGENTS.md + `docs/API.md` + `docs/DEPLOY.md` 为准，避免误导新贡献者。
 
 #### 7. 过程性文件未纳入版本管理
@@ -97,8 +95,8 @@ _数据来源：GitHub Issues（NasDock/BookDock）、`VERIFICATION.md`（2026-0
 | P1 | 桌面端 Reader 书签接入服务端 API（`Reader.tsx:1446`） | 功能缺陷 |
 | P1 | SMS 验证码接入真实服务商或明确降级方案 | 功能缺陷 |
 | P1 | 排查所有 `fs.rename`，统一 EXDEV 安全移动工具 | 健壮性 |
-| P2 | 确认 Tauri 迁移方向后清理/落地残留依赖 | 技术债 |
-| P2 | `dist-electron/` 移出版本库 | 仓库卫生 |
+| P2 | 清理 `socket.io-client` 残留依赖（Tauri 已落地） | 技术债 |
+| P2 | `dist-electron/` 清理（已完成） | 仓库卫生 |
 | P2 | 重写或删除过时的 `docs/ARCHITECTURE.md` | 文档 |
 | P2 | 提交 `AGENTS.md` 等未跟踪文档 | 仓库卫生 |
 | P3 | 更新/归档 `VERIFICATION.md` 中已完成项，剩余项转入正式 issue 跟踪 | 流程 |

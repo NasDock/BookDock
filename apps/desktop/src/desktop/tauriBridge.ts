@@ -1,23 +1,23 @@
 /**
- * Tauri 兼容适配层
+ * Tauri 桌面桥接适配层
  *
- * 目标：让前端继续沿用原来的 `window.electron` 抽象（invoke / on / windowControls），
- * 无需改动 useDesktopCommands / WindowTitleBar / App 等业务逻辑，即可把底座从
- * Electron 替换为 Tauri。
+ * 目标：给前端提供统一的 `window.desktopBridge` 抽象（invoke / on / windowControls），
+ * 业务代码无需关心底层实现（Tauri 2）。
  *
- * 关键差异处理：
- *  1. 参数命名：Electron 侧前端用 camelCase（filePath / bookId），Rust command 用
+ * 关键约定：
+ *  1. 参数命名：前端传 camelCase（filePath / bookId），Rust command 用
  *     snake_case（file_path / book_id）。适配层在 invoke 时统一转换。
- *  2. 事件系统：Electron 的 `ipcRenderer.on` → Tauri 的 `listen`。
- *  3. 窗口控制：Electron IPC（window-minimize 等）→ @tauri-apps/api/window。
- *  4. 平台检测：Electron 的 process.platform（win32/darwin）→ Tauri os.platform()。
- *  5. 最大化事件：Electron 由主进程 emit `window-maximized-changed`，Tauri 侧用
- *     getCurrentWindow().onResized() 合成，保持 onMaximizedChange 签名不变。
+ *  2. 事件系统：桥的 `on` 内部走 Tauri 的 `listen`。
+ *  3. 窗口控制：桥的 `windowControls` 内部走 @tauri-apps/api/window。
+ *  4. 平台检测：桥的 `platform` 由 Rust 端 get_platform 提供（win32 / darwin / linux）。
+ *  5. 最大化事件：Tauri 无独立的 maximize/unmaximize DOM 事件，用
+ *     getCurrentWindow().onResized() 合成。
  */
 
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { listen as tauriListen, type Event, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { open as openExternalUrl } from '@tauri-apps/plugin-shell';
 
 type WindowControls = {
   minimize: () => Promise<void>;
@@ -30,10 +30,11 @@ type WindowControls = {
 export interface DesktopBridge {
   invoke: (channel: string, ...args: any[]) => Promise<any>;
   on: (channel: string, callback: (...args: any[]) => void) => () => void;
-  isElectron: boolean;
   isTauri: boolean;
   platform: string;
   windowControls: WindowControls;
+  /** 用系统默认程序打开外部链接 */
+  openExternal: (url: string) => Promise<void>;
 }
 
 /** camelCase -> snake_case，用于把前端参数 key 映射成 Rust command 参数名 */
@@ -60,11 +61,17 @@ export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
+/** 读取全局桌面桥（浏览器/Web 环境下为 undefined） */
+export function getDesktopBridge(): DesktopBridge | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return (window as any).desktopBridge as DesktopBridge | undefined;
+}
+
 async function createBridge(): Promise<DesktopBridge> {
   const win = getCurrentWindow();
 
-  // 平台标识由 Rust 端 get_platform 命令提供，返回 Electron 风格 win32/darwin/linux，
-  // 保证 App.tsx / WindowTitleBar 的平台判断逻辑无需改动。
+  // 平台标识由 Rust 端 get_platform 命令提供（win32 / darwin / linux），
+  // 保证 App.tsx / WindowTitleBar 的平台判断逻辑无需按基座区分。
   let platform = 'linux';
   if (isTauriRuntime()) {
     try {
@@ -77,7 +84,7 @@ async function createBridge(): Promise<DesktopBridge> {
   const windowControls: WindowControls = {
     minimize: () => win.minimize(),
     maximize: async () => {
-      // toggleMaximize 返回 void，与 Electron 的 max/unmax 切换语义保持一致
+      // toggleMaximize 返回 void，与外层 max/unmax 切换语义保持一致
       await win.toggleMaximize();
       return win.isMaximized();
     },
@@ -119,7 +126,6 @@ async function createBridge(): Promise<DesktopBridge> {
   };
 
   return {
-    isElectron: false,
     isTauri: true,
     platform,
     windowControls,
@@ -137,14 +143,9 @@ async function createBridge(): Promise<DesktopBridge> {
       let disposed = false;
       let unlisten: UnlistenFn | null = null;
 
-      // 兼容 Electron 的 channel 命名：部分带连字符，Tauri 侧 emit 用的是短横线名称，
-      // 这里做一次归一化（相同的直接透传）。
-      const eventName = channel;
-
-      tauriListen(eventName, (event: Event<any>) => {
+      tauriListen(channel, (event: Event<any>) => {
         if (disposed) return;
-        // Electron 的 ipcRenderer.on 回调收到 (_event, ...args)；
-        // 这里对齐为 (...args)，即把 payload 作为第一个业务参数
+        // 把 payload 作为第一个业务参数；无 payload 时传空
         if (event.payload !== undefined && event.payload !== null) {
           callback(event.payload);
         } else {
@@ -163,11 +164,15 @@ async function createBridge(): Promise<DesktopBridge> {
         unlisten?.();
       };
     },
+
+    openExternal: async (url: string) => {
+      await openExternalUrl(url);
+    },
   };
 }
 
 /**
- * 初始化并注入 window.electron 兼容桥。
+ * 初始化并注入 window.desktopBridge。
  * 必须在 React 渲染前 await，确保 App.tsx 同步读取 platform 时已就绪。
  */
 export async function initTauriBridge(): Promise<DesktopBridge | null> {
@@ -177,6 +182,6 @@ export async function initTauriBridge(): Promise<DesktopBridge | null> {
   }
 
   const bridge = await createBridge();
-  (window as any).electron = bridge;
+  (window as any).desktopBridge = bridge;
   return bridge;
 }

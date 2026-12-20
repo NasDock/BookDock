@@ -16,7 +16,6 @@ npm-debug.log*
 dist/
 build/
 dev-dist/
-dist-electron/
 
 # Tauri (Rust) build artifacts
 src-tauri/target/

@@ -51,7 +51,7 @@ pnpm --filter @bookdock/server run prisma:push   # 首次建表 / 表结构变�
 | 移动端 Android / iOS 真机 | `pnpm --filter @bookdock/mobile run android` / `pnpm --filter @bookdock/mobile run ios` |
 
 > 桌面端基座为 Tauri 2（Rust）；`pnpm build` 仅构建前端静态资源，原生安装包用 `tauri:build`。
-> 前端通过 `window.electron` 兼容桥调用 Tauri 命令，业务逻辑无需区分基座。
+> 前端通过 `window.desktopBridge` 桌面桥调用 Tauri 命令，业务逻辑无需区分基座。
 
 ## 发包
 

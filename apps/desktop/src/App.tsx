@@ -168,12 +168,12 @@ function AppLayout({
   const [syncing, setSyncing] = useState<string | null>(null);
   const syncMenuRef = useRef<HTMLDivElement>(null);
 
-  const electronPlatform =
+  const desktopPlatform =
     typeof window !== "undefined"
-      ? ((window as any).electron?.platform as string | undefined)
+      ? (window.desktopBridge?.platform as string | undefined)
       : undefined;
-  const isWindows = electronPlatform === "win32";
-  const isMac = electronPlatform === "darwin";
+  const isWindows = desktopPlatform === "win32";
+  const isMac = desktopPlatform === "darwin";
 
   useEffect(() => {
     refreshVipStatus().finally(() => setVipChecked(true));

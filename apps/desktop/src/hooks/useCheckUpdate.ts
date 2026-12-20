@@ -129,6 +129,13 @@ function compareVersions(v1: string, v2: string) {
 }
 
 function getPlatform() {
+  // 桌面端优先使用桥提供的平台标识（win32 / darwin / linux）
+  const bridgePlatform =
+    typeof window !== 'undefined' ? window.desktopBridge?.platform : undefined;
+  if (bridgePlatform === 'win32') return 'win';
+  if (bridgePlatform === 'darwin') return 'mac';
+  if (bridgePlatform === 'linux') return 'linux';
+
   const ua = navigator.userAgent.toLowerCase();
   if (ua.includes('win')) return 'win';
   if (ua.includes('mac')) return 'mac';

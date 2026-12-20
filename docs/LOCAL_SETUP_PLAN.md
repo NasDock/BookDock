@@ -12,6 +12,7 @@
 | --- | --- | --- | --- |
 | Node.js | 22 | `node -v` | `brew install node@22` 或 nvm |
 | pnpm | 10 | `pnpm -v` | `npm i -g pnpm@10` 或 corepack |
+| Rust 工具链 | stable + Cargo | `rustc -V && cargo -V` | `rustup default stable`（Tauri 桌面端需要） |
 | Python | 3.10+ | `python3 --version` | 系统自带 / brew |
 | Docker Desktop | 最新 | `docker -v` | brew（仅方案 B 需要） |
 | Xcode + iOS 模拟器 | 任意近期版本 | `xcodebuild -version` | App Store（仅 iOS 端需要） |
@@ -29,7 +30,7 @@
 ```
 阶段 1：服务端 + Web（核心，必做）      → pnpm dev
 阶段 2：TTS 听书服务（核心功能）        → tts-service (Python)
-阶段 3：桌面端 Electron                → pnpm dev:desktop
+阶段 3：桌面端（Tauri）               → pnpm --filter @bookdock/desktop run tauri:dev
 阶段 4：移动端（iOS 模拟器 / Android）  → expo
 方案 B：Docker 一体化（接近生产形态）   → docker compose
 ```
@@ -124,21 +125,23 @@ Edge TTS **无需任何密钥**，开箱即用（需联网，语音合成走微�
 
 ---
 
-## 4. 阶段 3：桌面端 Electron（预计 15 分钟）
+## 4. 阶段 3：桌面端 Tauri（预计 15 分钟，首次编译 Rust 可能更久）
 
 保持阶段 1 的 server 运行，另开终端：
 
 ```bash
-pnpm dev:desktop
+pnpm --filter @bookdock/desktop run tauri:dev
 ```
+
+Tauri CLI 会通过 `beforeDevCommand` 自动拉起桌面端 renderer（Vite，端口 1424）并打开桌面窗口。
 
 验证清单：
 
-- [ ] Electron 窗口正常打开，能登录同一账户
+- [ ] Tauri 窗口正常打开，能登录同一账户
 - [ ] 书库与 Web 端数据一致（验证多端同步）
 - [ ] 阅读进度与 Web 端互通（在 Web 端读到某处，桌面端打开同一本书位置一致）
 
-> 如需打本地安装包：`pnpm --filter @bookdock/desktop run build:mac`（产物为 dmg，非必须）。
+> 如需打本地安装包：`pnpm --filter @bookdock/desktop run tauri:build`（macOS 产物为 `apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg`，非必须）。
 
 ---
 
@@ -199,7 +202,7 @@ docker compose up -d --build
 | --- | --- |
 | `pnpm install` 后 server 报 Prisma 类型缺失 | 重跑 `pnpm --filter @bookdock/server run prisma:generate` |
 | 豆瓣元数据/封面抓不到 | `.env` 未填 `DOUBAN_COOKIE`，属预期降级（Wikipedia 兜底），非 bug |
-| 端口冲突 | 8088 / 5001 / 5173 被占用时改 `.env` 的 `PORT` / `TTS_PORT` 与 `TTS_SERVICE_URL` |
+| 端口冲突 | 8088 / 5001 / 1424 被占用时改 `.env` 的 `PORT` / `TTS_PORT` 与 `TTS_SERVICE_URL`；桌面端 renderer 端口在 `apps/desktop/vite.config.desktop.ts` |
 | Android 模拟器连不上 server | 确认用的是 `10.0.2.2` 而不是 `localhost` |
 | TTS 无声 | 确认 tts-service 在 5001 端口运行、server 的 `TTS_SERVICE_URL` 指向它、`GET /api/tts/health` 为 ok、本机可访问外网（Edge TTS 依赖）；5000 可能被 macOS AirPlay 占用返回 403 |
 | 改 `apps/server/prisma/schema.prisma` 后不生效 | 必须依次 `prisma:generate` → `prisma:push` |
