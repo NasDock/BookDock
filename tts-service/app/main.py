@@ -8,7 +8,11 @@ Endpoints:
 
 Run:
   pip install -r requirements.txt
-  uvicorn app.main:app --host 0.0.0.0 --port 5000
+  uvicorn app.main:app --host 0.0.0.0 --port 5001
+
+Note: default port is 5001 (not 5000) because macOS AirPlay Receiver
+owns port 5000 by default and would answer TTS requests with HTTP 403.
+Override with the TTS_PORT env var if needed.
 """
 from __future__ import annotations
 
@@ -176,5 +180,7 @@ def _pick_default_provider(reg) -> Optional[str]:
 if __name__ == "__main__":
     import uvicorn
 
-    port = int(os.environ.get("TTS_PORT", "5000"))
+    # 5000 is occupied by macOS AirPlay Receiver by default; use 5001 to avoid
+    # local dev hitting a 403 from a non-TTS service. Overridable via TTS_PORT.
+    port = int(os.environ.get("TTS_PORT", "5001"))
     uvicorn.run(app, host="0.0.0.0", port=port, log_level="info")

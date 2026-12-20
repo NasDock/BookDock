@@ -106,14 +106,17 @@ pnpm dev
 cd tts-service
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-./start.sh        # 或 uvicorn app.main:app --port 5000
+./start.sh        # 或 TTS_PORT=5001 uvicorn app.main:app --port 5001
 ```
+
+> 默认端口为 **5001**：macOS 的 AirPlay Receiver 默认占用 5000 且会对请求返回 403，避免踩坑。如需换端口，同时设置 `TTS_PORT` 与 server 的 `TTS_SERVICE_URL`。
 
 Edge TTS **无需任何密钥**，开箱即用（需联网，语音合成走微软服务）。
 
 ### 3.2 验证
 
-- [ ] `curl http://localhost:5000/health`（或文档 `/docs` 页面可访问）
+- [ ] `curl http://localhost:5001/health`（或文档 `/docs` 页面可访问）
+- [ ] `curl http://localhost:8088/api/tts/health` 返回 `status: ok`（server 到 tts-service 联通性自检）
 - [ ] 回到 Web 端打开一本书，使用朗读功能，能听到声音
 - [ ] 听书进度记录后，换个页面/设备能恢复进度
 
@@ -196,9 +199,9 @@ docker compose up -d --build
 | --- | --- |
 | `pnpm install` 后 server 报 Prisma 类型缺失 | 重跑 `pnpm --filter @bookdock/server run prisma:generate` |
 | 豆瓣元数据/封面抓不到 | `.env` 未填 `DOUBAN_COOKIE`，属预期降级（Wikipedia 兜底），非 bug |
-| 端口冲突 | 8088 / 5000 / 5173 被占用时改 `.env` 的 `PORT` 与 `TTS_SERVICE_URL` |
+| 端口冲突 | 8088 / 5001 / 5173 被占用时改 `.env` 的 `PORT` / `TTS_PORT` 与 `TTS_SERVICE_URL` |
 | Android 模拟器连不上 server | 确认用的是 `10.0.2.2` 而不是 `localhost` |
-| TTS 无声 | 确认 tts-service 在 5000 端口运行、server 的 `TTS_SERVICE_URL` 指向它、本机可访问外网（Edge TTS 依赖） |
+| TTS 无声 | 确认 tts-service 在 5001 端口运行、server 的 `TTS_SERVICE_URL` 指向它、`GET /api/tts/health` 为 ok、本机可访问外网（Edge TTS 依赖）；5000 可能被 macOS AirPlay 占用返回 403 |
 | 改 `apps/server/prisma/schema.prisma` 后不生效 | 必须依次 `prisma:generate` → `prisma:push` |
 | `pnpm lint` 改动了 server 文件 | server 的 lint 脚本带 `--fix`，属正常 |
 

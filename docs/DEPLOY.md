@@ -399,8 +399,9 @@ docker exec bookdock-api ls /data/ebooks
 
 **Q: TTS 无法朗读**
 ```bash
-# 检查 TTS 服务健康状态
-curl http://localhost:5000/health
+# 检查 TTS 服务健康状态（容器内默认 5001；5000 在 macOS 会被 AirPlay 占用）
+curl http://localhost:8088/api/tts/health
+curl http://localhost:5001/health
 # 检查 API Server 中 TTS_API_URL 环境变量配置
 ```
 

@@ -3,6 +3,7 @@
  * Shows when user minimizes the TTSScreen or navigates away while playing.
  */
 
+import { getApiClient } from '@bookdock/api-client';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -67,6 +68,39 @@ export function TTSMiniPlayer({ topRouteName }: TTSMiniPlayerProps) {
 
   const styles = useMemo(() => createStyles(theme), [theme]);
 
+  // 持久化听书进度（含最近听书指针）。队列自然结束时必须主动落库，
+  // 否则进度只会在退出/暂停时保存，播放结束不留记录。
+  const persistMiniProgress = useCallback(async (paragraphIndex: number) => {
+    const s = useTTSStore.getState();
+    const book = s.currentBook;
+    if (!book) return;
+    const chapterIndex = s.chapterIndex ?? 0;
+    const provider = s.selectedProvider || 'edge';
+    const voice = s.selectedVoice?.id || '';
+    try {
+      const apiClient = getApiClient();
+      await Promise.all([
+        apiClient.saveTtsProgress({
+          bookId: book.id,
+          chapterIndex,
+          paragraphIndex,
+          audioOffsetMs: 0,
+          voice,
+          provider,
+          totalParagraphs: s.paragraphs.length || s.totalParagraphs,
+        }),
+        apiClient.saveBookLastRead({
+          bookId: book.id,
+          chapterIndex,
+          paragraphIndex,
+          audioOffsetMs: 0,
+        }),
+      ]);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
   // Auto-advance paragraph when queue ends (mini player mode).
   // 听书页处于顶层时由 TTSScreen 自己处理续播，这里跳过避免双重触发。
   useEffect(() => {
@@ -79,7 +113,10 @@ export function TTSMiniPlayer({ topRouteName }: TTSMiniPlayerProps) {
       const book = s.currentBook;
       if (!book || paragraphs.length === 0) return;
       console.log('[TTSMiniPlayer] Queue ended, auto-advancing');
-      const nextIdx = s.currentParagraph + 1;
+      const finishedIdx = s.currentParagraph;
+      // 当前段自然播完先保存一次位置
+      await persistMiniProgress(finishedIdx);
+      const nextIdx = finishedIdx + 1;
       if (nextIdx < paragraphs.length) {
         s.setCurrentParagraph(nextIdx);
         const provider = s.selectedProvider || 'edge';
@@ -97,6 +134,7 @@ export function TTSMiniPlayer({ topRouteName }: TTSMiniPlayerProps) {
             const latest = useTTSStore.getState();
             latest.setState('playing');
             latest.setCurrentBook(book.id, nextIdx, paragraphs.length);
+            await persistMiniProgress(nextIdx);
           } catch (e) {
             console.error('[TTSMiniPlayer] Auto-advance error:', e);
             useTTSStore.getState().setState('idle');
@@ -107,7 +145,7 @@ export function TTSMiniPlayer({ topRouteName }: TTSMiniPlayerProps) {
       }
     });
     return () => sub.remove();
-  }, [topRouteName]);
+  }, [topRouteName, persistMiniProgress]);
 
   const handlePlayPause = useCallback(async () => {
     if (isPaused) {
@@ -116,8 +154,9 @@ export function TTSMiniPlayer({ topRouteName }: TTSMiniPlayerProps) {
     } else if (isPlaying) {
       await TrackPlayer.pause();
       ttsStore.setState('paused');
+      void persistMiniProgress(ttsStore.currentParagraph);
     }
-  }, [isPaused, isPlaying, ttsStore]);
+  }, [isPaused, isPlaying, ttsStore, persistMiniProgress]);
 
   const handleExpand = useCallback(() => {
     if (ttsStore.currentBook) {
@@ -149,12 +188,13 @@ export function TTSMiniPlayer({ topRouteName }: TTSMiniPlayerProps) {
         });
         ttsStore.setState('playing');
         ttsStore.setCurrentBook(book.id, prevIdx, paragraphs.length);
+        void persistMiniProgress(prevIdx);
       } catch (e) {
         console.error('[TTSMiniPlayer] Skip back error:', e);
         ttsStore.setState('idle');
       }
     }
-  }, [ttsStore]);
+  }, [ttsStore, persistMiniProgress]);
 
   const handleSkipForward = useCallback(async () => {
     const nextIdx = Math.min(ttsStore.totalParagraphs - 1, ttsStore.currentParagraph + 1);
@@ -176,12 +216,13 @@ export function TTSMiniPlayer({ topRouteName }: TTSMiniPlayerProps) {
         });
         ttsStore.setState('playing');
         ttsStore.setCurrentBook(book.id, nextIdx, paragraphs.length);
+        void persistMiniProgress(nextIdx);
       } catch (e) {
         console.error('[TTSMiniPlayer] Skip forward error:', e);
         ttsStore.setState('idle');
       }
     }
-  }, [ttsStore]);
+  }, [ttsStore, persistMiniProgress]);
 
   const handleChapterList = useCallback(() => {
     setShowChapterPicker(true);
