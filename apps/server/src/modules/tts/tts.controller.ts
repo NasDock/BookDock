@@ -30,6 +30,13 @@ import { TtsService } from './tts.service';
 export class TtsController {
   constructor(private readonly ttsService: TtsService) {}
 
+  // ─── Health ────────────────────────────────────────────────────────────
+  @Get('health')
+  @ApiOperation({ summary: 'Check Python tts-service reachability and provider health' })
+  async getHealth() {
+    return this.ttsService.getHealth();
+  }
+
   // ─── Provider discovery ────────────────────────────────────────────────
   @Get('providers')
   @ApiOperation({ summary: 'List available TTS providers and their health' })

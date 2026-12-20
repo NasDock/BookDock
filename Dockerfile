@@ -138,10 +138,10 @@ ENV DATABASE_URL=file:/data/db/bookdock.db
 ENV NAS_EBOOK_PATH=/data/ebooks
 ENV NAS_AUDIO_PATH=/data/audio
 ENV SOURCE_LOCAL_PATH=/data/sources
-ENV TTS_SERVICE_URL=http://localhost:5000
+ENV TTS_SERVICE_URL=http://localhost:5001
 ENV TTS_DEFAULT_PROVIDER=edge
 ENV TTS_AUDIO_CACHE_DIR=/data/audio
-ENV TTS_PORT=5000
+ENV TTS_PORT=5001
 ENV EDGE_TTS_ENABLED=1
 ENV MI_TTS_ENABLED=1
 
@@ -189,7 +189,7 @@ RUN chmod +x /app/start.sh
 
 # Health check for API
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD wget -q --spider http://localhost:8088/health || exit 1
+    CMD wget -q --spider http://localhost:8088/api/health || exit 1
 
 EXPOSE 8088
 

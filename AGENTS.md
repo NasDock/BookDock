@@ -21,7 +21,7 @@ pnpm workspace（**没有 Turborepo**）。Node 22 + pnpm 10。
 | `apps/mobile` | Expo SDK 52 / RN 0.76.9，听书用 `react-native-track-player`；编码探测用 `jschardet`/`gbk.js` |
 | `apps/hm` | **HarmonyOS ArkTS** 应用（hvigor / `oh-package.json5`），不是 pnpm 包，TS 工具链不覆盖它 |
 | `packages/*` | 共享包，均为 `@bookdock/*` |
-| `tts-service` | 独立 Python FastAPI 服务（edge-tts 等），端口 5000，由 `TTS_SERVICE_URL` 接入 |
+| `tts-service` | 独立 Python FastAPI 服务（edge-tts 等），默认端口 5001（避开 macOS AirPlay 占用的 5000），由 `TTS_SERVICE_URL` 接入 |
 | `docs/`、`nginx/`、`Dockerfile`、`docker-compose.yml` | 文档与部署 |
 
 ### packages 的两种形态

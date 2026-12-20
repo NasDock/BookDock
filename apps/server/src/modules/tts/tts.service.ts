@@ -111,7 +111,7 @@ export class TtsService {
     @Inject(PRISMA_CLIENT) private readonly prisma: PrismaClient,
     private readonly configService: ConfigService,
   ) {
-    this.ttsServiceUrl = this.configService.get<string>('app.ttsServiceUrl') || 'http://localhost:5000';
+    this.ttsServiceUrl = this.configService.get<string>('app.ttsServiceUrl') || 'http://localhost:5001';
     this.apiBaseUrl = this.configService.get<string>('app.apiBaseUrl') || 'http://localhost:8088';
     this.cacheDir = this.configService.get<string>('app.ttsAudioCacheDir') || '/data/audio';
     this.maxTextLength = this.configService.get<number>('app.ttsMaxTextLength') || 3000;
@@ -227,6 +227,39 @@ export class TtsService {
       bytes: audioBuffer.length,
       cached: false,
     };
+  }
+
+  // ─── Health check proxy ──────────────────────────────────────────────────
+  /**
+   * 检查 Python tts-service 是否可达且可用。
+   * 本地开发时若 TTS_PORT 与其它程序冲突（如 macOS AirPlay 占用 5000），
+   * tts-service 会返回 403/拒绝连接，这里会明确显示 unreachable，便于定位。
+   */
+  async getHealth(): Promise<{
+    status: 'ok' | 'degraded' | 'unreachable';
+    url: string;
+    providers?: any[];
+    error?: string;
+  }> {
+    try {
+      const resp = await axios.get(`${this.ttsServiceUrl}/health`, { timeout: 3000 });
+      const data = resp.data;
+      const status = data?.status === 'ok' ? 'ok' : 'degraded';
+      return {
+        status,
+        url: this.ttsServiceUrl,
+        providers: Array.isArray(data?.providers) ? data.providers : undefined,
+      };
+    } catch (err) {
+      this.logger.warn(
+        `TTS health check failed (${this.ttsServiceUrl}): ${(err as Error).message}`,
+      );
+      return {
+        status: 'unreachable',
+        url: this.ttsServiceUrl,
+        error: (err as Error).message,
+      };
+    }
   }
 
   // ─── Providers / voices proxy ────────────────────────────────────────────

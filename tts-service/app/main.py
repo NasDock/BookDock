@@ -8,7 +8,11 @@ Endpoints:
 
 Run:
   pip install -r requirements.txt
-  uvicorn app.main:app --host 0.0.0.0 --port 5000
+  uvicorn app.main:app --host 0.0.0.0 --port 5001
+
+Note: default port is 5001 (not 5000) because macOS AirPlay Receiver
+owns port 5000 by default and would answer TTS requests with HTTP 403.
+Override with the TTS_PORT env var if needed.
 """
 from __future__ import annotations
 
@@ -67,18 +71,30 @@ class VoicesResponse(BaseModel):
     voices: list[dict]
 
 
+def _compute_health_status(provider_info: list[dict]) -> str:
+    """聚合 provider 健康状态。
+
+    - 至少一个 provider 为 ok，且其余仅处于 disabled / needs_config（可选但未配置）
+      时，服务整体为 ok；避免默认开启但未填 key 的 mi/mimo 把可用服务误报为 degraded。
+    - 没有任何 ok provider，或出现异常状态时，返回 degraded。
+    """
+    statuses = [info.get("status") for info in provider_info]
+    if "ok" not in statuses:
+        return "degraded"
+    if any(status not in ("ok", "disabled", "needs_config") for status in statuses):
+        return "degraded"
+    return "ok"
+
+
 @app.get("/health", response_model=HealthResponse)
 async def health() -> HealthResponse:
     reg = get_registry()
     provider_info: list[dict] = []
-    overall_ok = True
     for prov in reg.all():
         info = await prov.health()
         provider_info.append(info)
-        if info.get("status") not in ("ok", "disabled"):
-            overall_ok = False
     return HealthResponse(
-        status="ok" if overall_ok else "degraded",
+        status=_compute_health_status(provider_info),
         providers=provider_info,
     )
 
@@ -176,5 +192,7 @@ def _pick_default_provider(reg) -> Optional[str]:
 if __name__ == "__main__":
     import uvicorn
 
-    port = int(os.environ.get("TTS_PORT", "5000"))
+    # 5000 is occupied by macOS AirPlay Receiver by default; use 5001 to avoid
+    # local dev hitting a 403 from a non-TTS service. Overridable via TTS_PORT.
+    port = int(os.environ.get("TTS_PORT", "5001"))
     uvicorn.run(app, host="0.0.0.0", port=port, log_level="info")

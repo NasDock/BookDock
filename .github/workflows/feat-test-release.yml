@@ -81,6 +81,7 @@ jobs:
         run: |
           for target in aarch64-apple-darwin x86_64-apple-darwin; do
             pnpm --filter @bookdock/desktop exec tauri build --target "$target"
+            node apps/desktop/scripts/create-dmg.mjs --target "$target"
           done
 
       - name: Rename macOS dmg with architecture

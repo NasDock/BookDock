@@ -13,14 +13,14 @@
  *   - `seek(globalProgress)` finds the paragraph + audio offset for any
  *     0..1 position and jumps there.
  */
-import type { BookLastReadPayload } from '@bookdock/api-client';
-import {
-    getApiClient,
+import { getApiClient } from '@bookdock/api-client';
+import type {
+    BookLastReadPayload,
     Paragraph,
     SynthesizeParagraphRequest,
     TtsProgressPayload,
     TTSProvider,
-    TTSVoice
+    TTSVoice,
 } from '@bookdock/api-client';
 
 export type { Paragraph, TTSProvider, TTSVoice } from '@bookdock/api-client';

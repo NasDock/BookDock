@@ -34,6 +34,9 @@ const TOKEN_RESTRICTED_EXACT = [
  */
 const PUBLIC_PATHS = new Set([
   '/api/health',
+  // TTS 健康检查代理：与 /api/health 同为运维/排障探针，无需登录 token
+  '/api/tts/health',
+  '/hello',
   '/api/docs',
   '/api/auth/register',
   '/api/auth/login',

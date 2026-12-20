@@ -1,4 +1,4 @@
-import { Logger, ValidationPipe } from '@nestjs/common';
+import { Logger, RequestMethod, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import * as express from 'express';
@@ -7,6 +7,10 @@ import { join, resolve } from 'path';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
+import { installBigIntJsonSerialization } from './common/utils/bigint-json';
+
+// 全局 BigInt 序列化兜底，避免同类问题让接口 500。
+installBigIntJsonSerialization();
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -47,7 +51,10 @@ async function bootstrap() {
   app.use('/audio', express.static(ttsAudioPath));
 
   // Global prefix
-  app.setGlobalPrefix('api');
+  // /hello 是桌面/移动/鸿蒙端登录前连通性探测地址，保持根路径不带 /api 前缀
+  app.setGlobalPrefix('api', {
+    exclude: [{ path: 'hello', method: RequestMethod.GET }],
+  });
 
   // CORS
   const corsOrigins = process.env.CORS_ORIGINS || '*';

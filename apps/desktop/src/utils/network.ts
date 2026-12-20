@@ -100,16 +100,20 @@ export async function checkServerConnectivity(address: string): Promise<boolean>
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 3000);
+    try {
+      // 配置保存时带 /api 后缀，探测 /hello 需要回到服务根地址（与 mobile/hm 端一致）
+      const baseUrl = address.trim().replace(/\/+$/, '').replace(/\/api$/, '');
+      const response = await fetch(`${baseUrl}/hello`, {
+        method: 'GET',
+        signal: controller.signal,
+        // Allow CORS errors to pass through if server responds
+        mode: 'cors',
+      });
 
-    const response = await fetch(`${address.replace(/\/+$/, '')}/hello`, {
-      method: 'GET',
-      signal: controller.signal,
-      // Allow CORS errors to pass through if server responds
-      mode: 'cors',
-    });
-
-    clearTimeout(timeoutId);
-    return response.status >= 200 && response.status < 500;
+      return response.status >= 200 && response.status < 500;
+    } finally {
+      clearTimeout(timeoutId);
+    }
   } catch {
     // Network error or timeout
     return false;

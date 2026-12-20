@@ -206,7 +206,7 @@
 - **默认语音引擎**：选择 Web Speech / 服务器 TTS
 - **默认语速**：设置听书默认语速
 - **默认音量**：设置听书默认音量
-- **TTS 服务地址**：配置服务器 TTS 的 URL（`http://your-tts-server:5000`）
+- **TTS 服务地址**：配置服务器 TTS 的 URL（`http://your-tts-server:5001`，默认端口 5001，避开 macOS AirPlay 占用的 5000）
 
 ### 书源管理
 

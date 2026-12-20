@@ -272,8 +272,8 @@ export class BookStatsDto {
   @ApiProperty()
   totalFormats: Record<string, number>;
 
-  @ApiProperty()
-  totalSize: bigint;
+  @ApiProperty({ description: 'Total size of all books in bytes' })
+  totalSize: number;
 
   @ApiProperty()
   recentBooks: BookResponseDto[];

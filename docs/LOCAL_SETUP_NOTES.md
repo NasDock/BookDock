@@ -85,7 +85,8 @@ NAS_SOURCE_PATH=/abs/path/to/BookDock/data/sources
 NAS_DB_PATH=/abs/path/to/BookDock/data/db
 DATABASE_URL=file:/abs/path/to/BookDock/data/db/bookdock.db
 VITE_API_BASE_URL=http://localhost:8088/api
-TTS_SERVICE_URL=http://localhost:5000
+TTS_SERVICE_URL=http://localhost:5001
+TTS_PORT=5001   # 避开 macOS AirPlay 占用的 5000
 ```
 
 > `DOUBAN_COOKIE` 不填不影响启动，只是豆瓣元数据抓取降级为 Wikipedia 兜底。
@@ -196,7 +197,7 @@ pnpm --filter @bookdock/server run test        # 唯一有测试的包
 
 ## 八、本次未覆盖 / 后续可选
 
-- **TTS 听书**：需另起 `tts-service`（Python FastAPI，端口 5000），见 LOCAL_SETUP_PLAN.md 阶段 2（Edge TTS 免密钥，需联网）。
+- **TTS 听书**：需另起 `tts-service`（Python FastAPI，端口 5001；5000 在 macOS 被 AirPlay 占用会返回 403），见 LOCAL_SETUP_PLAN.md 阶段 2（Edge TTS 免密钥，需联网）。健康检查：`GET http://localhost:8088/api/tts/health`。
 - **Web 端**：`pnpm dev`（server + Vite 5173）。
 - **移动端**：Expo，见计划书阶段 4（注意 Android 模拟器用 `10.0.2.2` 访问宿主机）。
 - **Docker 一体化**：`docker compose up -d --build`，见计划书方案 B。

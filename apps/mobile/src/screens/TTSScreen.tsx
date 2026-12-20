@@ -545,6 +545,42 @@ export function TTSScreen() {
     };
   }, [sleepMinutes]);
 
+  const persistProgress = useCallback(
+    async (idx: number, audioOffsetMs = 0) => {
+      const apiClient = getApiClient();
+      // 从 store 读取最新章节/段落/音色，避免章节切换后闭包仍持有旧值
+      const live = useTTSStore.getState();
+      const liveChapterIndex = live.chapterIndex;
+      const liveParagraphs = live.paragraphs;
+      const liveProvider = live.selectedProvider || provider;
+      const liveVoiceId = live.selectedVoice?.id || voiceId;
+      const ttsPayload = {
+        bookId: book.id,
+        chapterIndex: liveChapterIndex,
+        paragraphIndex: idx,
+        audioOffsetMs,
+        voice: liveVoiceId,
+        provider: liveProvider,
+        totalParagraphs: liveParagraphs.length || paragraphs.length,
+      };
+      const lastReadPayload = {
+        bookId: book.id,
+        chapterIndex: liveChapterIndex,
+        paragraphIndex: idx,
+        audioOffsetMs,
+      };
+      try {
+        await Promise.all([
+          apiClient.saveTtsProgress(ttsPayload),
+          apiClient.saveBookLastRead(lastReadPayload),
+        ]);
+      } catch {
+        /* ignore */
+      }
+    },
+    [book.id, paragraphs.length, voiceId, provider],
+  );
+
   // ── TrackPlayer event: track ended → auto advance ───────────────────
   useEffect(() => {
     const sub = TrackPlayer.addEventListener(
@@ -553,6 +589,9 @@ export function TTSScreen() {
         // 页面未聚焦时由全局 mini 播放器接管自动续播，避免双重触发
         if (!isFocusedRef.current) return;
         console.log("[TTSScreen] Queue ended");
+        // 段落自然播完时立即持久化进度：此前只在退出/暂停时保存，
+        // 用户不操作一直听完（或队列结束）会导致服务端无进度记录。
+        await persistProgress(currentParagraph, 0);
         const nextIdx = currentParagraph + 1;
         if (nextIdx < paragraphs.length) {
           // More paragraphs in chapter, continue playing
@@ -578,6 +617,7 @@ export function TTSScreen() {
     voiceId,
     provider,
     ttsStore,
+    persistProgress,
   ]);
 
   // ── TrackPlayer event: track changed (user clicked next/prev in system UI) ──
@@ -757,36 +797,6 @@ export function TTSScreen() {
     return `${apiClient.serverBaseURL}${url}`;
   };
 
-  const persistProgress = useCallback(
-    async (idx: number, audioOffsetMs = 0) => {
-      const apiClient = getApiClient();
-      const ttsPayload = {
-        bookId: book.id,
-        chapterIndex,
-        paragraphIndex: idx,
-        audioOffsetMs,
-        voice: voiceId,
-        provider,
-        totalParagraphs: paragraphs.length,
-      };
-      const lastReadPayload = {
-        bookId: book.id,
-        chapterIndex,
-        paragraphIndex: idx,
-        audioOffsetMs,
-      };
-      try {
-        await Promise.all([
-          apiClient.saveTtsProgress(ttsPayload),
-          apiClient.saveBookLastRead(lastReadPayload),
-        ]);
-      } catch {
-        /* ignore */
-      }
-    },
-    [book.id, chapterIndex, paragraphs.length, voiceId, provider],
-  );
-
   // ── Persist latest position when user leaves the screen ─────────────
   useEffect(() => {
     const unsubscribe = navigation.addListener("beforeRemove", async () => {
@@ -942,6 +952,8 @@ export function TTSScreen() {
         await TrackPlayer.play();
         ttsStore.setState("playing");
         ttsStore.setCurrentBook(book.id, idx, paragraphs.length);
+        // 每次真正开始播放新段落时落库，覆盖自动续播/跳段/切章等路径
+        void persistProgress(idx, Math.round(startOffsetMs));
       } catch (e) {
         console.error("TTS paragraph error", e);
         ttsStore.setState("idle");
@@ -958,6 +970,7 @@ export function TTSScreen() {
       synthesizeParagraph,
       resumeOffsetMs,
       ttsStore,
+      persistProgress,
     ],
   );
 
@@ -993,12 +1006,13 @@ export function TTSScreen() {
   ]);
 
   const handleStop = useCallback(async () => {
+    await persistProgress(currentParagraph, Math.round(progress.position * 1000));
     await TrackPlayer.pause();
     await TrackPlayer.reset();
     ttsStore.setState("idle");
     ttsStore.setCurrentParagraph(0);
     setParagraphProgress(0);
-  }, [ttsStore]);
+  }, [ttsStore, persistProgress, currentParagraph, progress.position]);
 
   const handleJumpToParagraph = useCallback(
     async (idx: number) => {
@@ -1033,6 +1047,7 @@ export function TTSScreen() {
   const handleChapterChange = useCallback(
     async (ci: number) => {
       if (ci === chapterIndex) return;
+      await persistProgress(currentParagraph, Math.round(progress.position * 1000));
       await TrackPlayer.pause();
       await TrackPlayer.reset();
       ttsStore.setState("idle");
@@ -1040,7 +1055,7 @@ export function TTSScreen() {
       setShowChapterPicker(false);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [chapterIndex, voiceId, provider],
+    [chapterIndex, voiceId, provider, persistProgress, currentParagraph, progress.position],
   );
 
   const handleRateChange = useCallback(

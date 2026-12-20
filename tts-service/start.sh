@@ -4,7 +4,8 @@ set -eu
 # Export all TTS_MIMO_* env vars so uvicorn child inherits them
 export EDGE_TTS_ENABLED="${EDGE_TTS_ENABLED:-1}"
 export MI_TTS_ENABLED="${MI_TTS_ENABLED:-1}"
-export TTS_PORT="${TTS_PORT:-5000}"
+# Default 5001: macOS AirPlay Receiver occupies 5000 on local dev machines.
+export TTS_PORT="${TTS_PORT:-5001}"
 
 [ -n "${TTS_MIMO_API_TOKEN:-}" ] && export TTS_MIMO_API_TOKEN
 [ -n "${TTS_MIMO_MODEL:-}" ]     && export TTS_MIMO_MODEL

@@ -39,7 +39,7 @@ import { ApiTokenGuard } from './common/guards/api-token.guard';
     JwtModule.register({}),
     ServeStaticModule.forRoot({
       rootPath: join(__dirname, '..', 'web'),
-      exclude: ['/api/(.*)', '/health', '/covers/(.*)'],
+      exclude: ['/api/(.*)', '/health', '/hello', '/covers/(.*)'],
     }),
     DatabaseModule,
     ApiKeyModule,

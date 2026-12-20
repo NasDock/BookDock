@@ -71,7 +71,8 @@ export const AppConfig = registerAs('app', () => ({
   sourceLocalPath: process.env.SOURCE_LOCAL_PATH || '/data/sources',
   cachePath: process.env.CACHE_PATH || '',
   // TTS service integration
-  ttsServiceUrl: process.env.TTS_SERVICE_URL || 'http://localhost:5000',
+  // 默认 5001：5000 在 macOS 上默认被 AirPlay Receiver 占用（会返回 403）
+  ttsServiceUrl: process.env.TTS_SERVICE_URL || 'http://localhost:5001',
   ttsDefaultProvider: process.env.TTS_DEFAULT_PROVIDER || 'edge',
   ttsAudioCacheDir: process.env.TTS_AUDIO_CACHE_DIR || '/data/audio',
   ttsMaxTextLength: parseInt(process.env.TTS_MAX_TEXT_LENGTH || '3000', 10),
