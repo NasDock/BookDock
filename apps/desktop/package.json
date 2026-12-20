@@ -18,7 +18,8 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build && node scripts/create-dmg.mjs",
     "tauri:build:debug": "tauri build --debug && node scripts/create-dmg.mjs --debug",
-    "dmg": "node scripts/create-dmg.mjs"
+    "dmg": "node scripts/create-dmg.mjs",
+    "test": "node --test \"test/*.test.mjs\""
   },
   "dependencies": {
     "@bookdock/api-client": "workspace:*",
