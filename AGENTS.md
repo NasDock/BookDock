@@ -17,7 +17,7 @@ pnpm workspace（**没有 Turborepo**）。Node 22 + pnpm 10。
 | 路径 | 说明 |
 | --- | --- |
 | `apps/server` | NestJS API，全局前缀 `/api`，默认端口 8088（`PORT`）。Prisma + **SQLite**（`apps/server/prisma/schema.prisma`） |
-| `apps/desktop` | React + Vite + antd 6 + Tailwind + zustand。**双目标**：Web/PWA（`vite.config.ts`）与 Electron（`vite.config.desktop.ts`，主进程在 `electron/main.ts`、`electron/preload.ts`） |
+| `apps/desktop` | React + Vite + antd 6 + Tailwind + zustand。**双目标**：Web/PWA（`vite.config.ts`）与 Tauri 2 桌面端（`src-tauri/` Rust 后端；前端经 `src/desktop/tauriBridge.ts` 注入的 `window.desktopBridge` 调用 Tauri 命令，`vite.config.desktop.ts` 只构建前端静态资源到 `dist/`） |
 | `apps/mobile` | Expo SDK 52 / RN 0.76.9，听书用 `react-native-track-player`；编码探测用 `jschardet`/`gbk.js` |
 | `apps/hm` | **HarmonyOS ArkTS** 应用（hvigor / `oh-package.json5`），不是 pnpm 包，TS 工具链不覆盖它 |
 | `packages/*` | 共享包，均为 `@bookdock/*` |
@@ -48,13 +48,13 @@ server 通过 `packages/ftp`、`packages/smb`、`packages/webdav` 连接 NAS 共
 ### 关键三方库
 
 - **server**：NestJS 10、Prisma 5（SQLite）、`epub`、`@lingo-reader/mobi-parser`、`cheerio`、`sharp`（封面图）、`iconv-lite`、Passport/JWT、`@nestjs/serve-static`（生产环境托管 Web 静态资源）
-- **desktop/web**：React 18、antd 6、Tailwind、zustand、react-router 6、epub.js（封装在 `packages/ebook-reader`）、pdfjs-dist
+- **desktop/web**：React 18、antd 6、Tailwind、zustand、react-router 6、epub.js（封装在 `packages/ebook-reader`）、pdfjs-dist；桌面壳为 Tauri 2（`apps/desktop/src-tauri/`，Rust）
 - **mobile**：Expo SDK 52、react-navigation、react-native-track-player、react-native-webview、jschardet + gbk.js
 - **tts-service**：FastAPI、uvicorn、edge-tts、httpx
 
 ### 构建工具链
 
-pnpm 10 / Node 22、electron-builder（桌面三平台）、Expo + Gradle（Android）、hvigor（鸿蒙）、Docker buildx 多架构。
+pnpm 10 / Node 22 + Rust 工具链、Tauri 2（桌面三平台）、Expo + Gradle（Android）、hvigor（鸿蒙）、Docker buildx 多架构。
 
 ## 常用命令
 
@@ -64,12 +64,14 @@ pnpm --filter @bookdock/server run prisma:generate   # 改 schema.prisma 后必�
 pnpm --filter @bookdock/server run prisma:push       # 同步表结构（日常用 push，需迁移文件时才用 prisma:migrate）
 
 pnpm dev            # server + Web 前端（推荐）
-pnpm dev:desktop    # Electron 桌面端
+pnpm dev:desktop    # 仅启动桌面端 renderer（Vite :1424）
+pnpm --filter @bookdock/desktop run tauri:dev    # Tauri 桌面端开发（自动拉起 renderer）
 pnpm build          # pnpm -r build
 pnpm lint           # pnpm -r lint（注意 server 的 lint 带 --fix，会改文件）
-pnpm --filter @bookdock/server run test        # jest，唯一有测试的包
+pnpm --filter @bookdock/server run test        # server 单测（jest）
+pnpm --filter @bookdock/desktop run test       # desktop 网络/平台判定单测（node --test）
 
-# 桌面端打包：pnpm --filter @bookdock/desktop run build:mac | build:win | build:linux（VITE_PLATFORM 区分平台）
+# 桌面端打包：pnpm --filter @bookdock/desktop run tauri:build（macOS 额外生成 dmg；Windows NSIS / Linux AppImage+deb）
 # 移动端：pnpm --filter @bookdock/mobile run start / android / ios
 ```
 
@@ -88,7 +90,7 @@ pnpm --filter @bookdock/server run test        # jest，唯一有测试的包
 
 ## 坑与注意事项
 
-- **`docs/ARCHITECTURE.md` 是早期规划稿，与实际代码不符**（它写的是 apps/web、Tauri、PostgreSQL、Turborepo——实际均不存在/不是）。以代码为准；desktop package.json 里的 `@tauri-apps/*` 依赖、`tauri` script 与 `socket.io-client` 均为残留（server 端没有 WebSocket 网关，同步走 REST），实际打包用 Electron（electron-builder）。
+- **`docs/ARCHITECTURE.md` 是早期规划稿，与实际代码不符**（它写的是 apps/web、PostgreSQL、Turborepo——这些实际不存在/不是；桌面壳为 Tauri 2 与现状一致）。以代码为准；desktop package.json 里的 `socket.io-client` 为残留依赖（server 端没有 WebSocket 网关，同步走 REST）。
 - `apps/hm` 用 ArkTS，改动它需要 hvigor 工具链，不能当 TS monorepo 包处理。
 - TTS 听书逻辑近期持续重构（见最近提交），改 TTS/播放相关代码前先读 `packages/tts` 与各端的播放 service 现状。
 - 根目录的 `WORKFLOW_BOOKDOCK.md`、`BOOKDOCK_NOTES_TASKS.json`、`VERIFICATION.md` 是任务过程记录，非长期文档。
@@ -105,7 +107,7 @@ pnpm --filter @bookdock/server run test        # jest，唯一有测试的包
 | 服务端 + Web（主形态） | Docker 镜像，**linux/amd64 + linux/arm64 双架构**，端口 8088 | 根 `Dockerfile` 多阶段构建：NestJS server + Web 静态资源 + Python tts-service 打进**同一个容器**；SQLite 数据卷持久化；healthcheck `GET /health` |
 | NAS | Synology DSM / QNAP / Unraid / 通用 Linux | docker-compose（见 README 与 `docker-compose.yml`） |
 | Web 前端 | PWA，可安装、Service Worker 离线缓存 | 由 server 的 `ServeStaticModule` 从容器内 `web/` 目录托管，无独立静态部署 |
-| 桌面端 | Windows exe / macOS dmg / Linux AppImage + deb | electron-builder，tag 或 `feat/test` 触发 CI |
+| 桌面端 | Windows exe / macOS dmg / Linux AppImage + deb | Tauri 2（`tauri build`），tag 或 `feat/test` 触发 CI |
 | 移动端 Android | `BookDock-{version}.apk` | Gradle，CI 构建 |
 | 移动端 iOS | 无 CI 产物 | 仅本地 `expo run:ios` |
 | HarmonyOS | HAP | `apps/hm` 用 DevEco/hvigor 手动构建，无 CI |

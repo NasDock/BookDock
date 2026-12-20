@@ -1,7 +1,8 @@
-# BookDock 本地开发环境搭建笔记（Electron 桌面端）
+# BookDock 本地开发环境搭建笔记（Tauri 桌面端）
 
-> 本文档记录 2026-12-09 在 macOS Apple Silicon 上从零搭建 BookDock 本地开发环境（server + Electron 桌面端）的**实际操作过程**与踩坑记录。
+> 本文档记录在 macOS Apple Silicon 上从零搭建 BookDock 本地开发环境（server + Tauri 桌面端）的**实际操作过程**与踩坑记录。
 > 总体规划见 [LOCAL_SETUP_PLAN.md](./LOCAL_SETUP_PLAN.md)，本文是实操版。
+> 桌面端已从 Electron 迁回 Tauri 2（Rust），旧 Electron 安装记录已移除。
 
 ## 环境信息
 
@@ -10,7 +11,8 @@
 | macOS | darwin 27.2.0 arm64（Apple Silicon） |
 | Node.js | v24.16.0（AGENTS.md 建议 22，实测 24 可跑） |
 | pnpm | 10.33.4 |
-| Electron | 42.0.1 |
+| Rust / Cargo | stable（`rustc -V && cargo -V`） |
+| Tauri | 2.13（`apps/desktop/src-tauri/Cargo.toml` + `@tauri-apps/cli` 2.13.0） |
 
 ## 一、安装依赖
 
@@ -116,72 +118,40 @@ curl http://localhost:8088/api/health
 
 Swagger 文档：`http://localhost:8088/api/docs`
 
-## 五、启动 Electron 桌面端
+## 五、启动 Tauri 桌面端
 
 保持 server 运行，另开终端：
 
 ```bash
-pnpm dev:desktop    # = pnpm --filter @bookdock/desktop dev:desktop
+pnpm --filter @bookdock/desktop run tauri:dev
 ```
 
-原理：`apps/desktop/vite.config.desktop.ts` 用 `vite-plugin-electron`，Vite 起 renderer（默认端口 **1424**，不是 5173）并自动编译 + 拉起 `electron/main.ts` 主进程。
+原理：Tauri CLI 读取 `apps/desktop/src-tauri/tauri.conf.json`，先执行 `beforeDevCommand`（`pnpm --filter @bookdock/desktop dev:desktop`，即 Vite renderer，默认端口 **1424**，不是 5173），再编译并启动 Rust 桌面应用。前端通过 `apps/desktop/src/desktop/tauriBridge.ts` 注入的 `window.desktopBridge` 调用 Rust 命令。
 
-### 坑 4：Electron 二进制没下载（最大的坑）
+### 坑 4：缺少 Rust 工具链 / 系统依赖
 
-`pnpm install` 被拦截的构建脚本里包括 **electron 自身的 postinstall**，它负责下载 ~100MB 的 Electron 二进制。缺了它会报：
-
-```
-Error: Cannot find module '.../electron/path.txt'
-...随后 esbuild 出现 "fatal error: all goroutines are asleep - deadlock!"（表象，根因是 electron 没装好）
-```
-
-手动修复（二进制会缓存到 `~/Library/Caches/electron/`）：
+桌面端需要 Rust stable（`rustc -V && cargo -V`，可用 `rustup default stable` 安装）；macOS 还需 Xcode Command Line Tools（`xcode-select --install`）。Linux 需安装 Tauri 系统依赖：
 
 ```bash
-cd node_modules/.pnpm/electron@42.0.1/node_modules/electron
-
-# 方式 A：官方 install 脚本（有时静默失败，见坑 5）
-node install.js
-
-# 方式 B：手动下载 + 解压（方式 A 失败时用）
-node -e "
-const { downloadArtifact } = require('@electron/get');
-downloadArtifact({ version: '42.0.1', artifactName: 'electron', platform: 'darwin', arch: 'arm64' })
-  .then(p => console.log('ZIP:', p));
-"
-# 用打印出的 zip 路径解压：
-unzip -q -o <zip路径> -d dist
+sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 ```
 
-### 坑 5：`path.txt` 不能有换行
+### 坑 5：首次编译慢 / 端口 1424 被占用
 
-electron 的 `index.js` 读 `path.txt` 得到可执行文件路径，**结尾的换行符不会被 trim**，会导致：
-
-```
-ENOENT ... spawn '.../Electron.app/Contents/MacOS/Electron\n'
-```
-
-写入时必须不带换行：
-
-```bash
-printf '%s' 'Electron.app/Contents/MacOS/Electron' > path.txt   # ✅
-echo  'Electron.app/Contents/MacOS/Electron' > path.txt         # ❌ 会带 \n
-```
-
-验证二进制可用：
-
-```bash
-./dist/Electron.app/Contents/MacOS/Electron --version   # 应输出 v42.0.1
-```
+- 首次 `tauri:dev` 会编译大量 Rust 依赖，耗时明显长于后续启动；增量编译后恢复正常。
+- Vite renderer 配置了 `strictPort: true`（端口 1424），被占用时会直接失败，需先释放端口：
+  ```bash
+  lsof -nP -iTCP:1424 -sTCP:LISTEN
+  ```
 
 ## 六、验证启动成功
 
 ```bash
-pgrep -fl "MacOS/Electron" | grep -v crashpad   # Electron 进程在跑
+lsof -nP -iTCP:1424 -sTCP:LISTEN               # renderer dev server 在跑
 curl -s -o /dev/null -w "%{http_code}" http://localhost:1424/   # renderer 返回 200
 ```
 
-桌面端默认连 `http://localhost:8088/api`（来自根 `.env` 的 `VITE_API_BASE_URL`，Vite 会注入）。打开 Electron 窗口注册/登录即可，数据存在 SQLite 里。
+桌面端默认连 `http://localhost:8088/api`（来自根 `.env` 的 `VITE_API_BASE_URL`，Vite 会注入）。打开 Tauri 窗口注册/登录即可，数据存在 SQLite 里。
 
 ## 七、常用命令速查
 
@@ -190,9 +160,11 @@ pnpm install                                   # 装依赖
 pnpm rebuild @prisma/engines prisma sharp esbuild   # 补跑被拦截的构建脚本（坑 1）
 pnpm --filter @bookdock/ftp --filter @bookdock/smb --filter @bookdock/webdav run build  # 构建三包（坑 2）
 pnpm --filter @bookdock/server run dev         # 服务端（8088，热重载）
-pnpm dev:desktop                               # Electron 桌面端（renderer 1424）
+pnpm --filter @bookdock/desktop run tauri:dev  # Tauri 桌面端（自动拉起 renderer 1424）
 pnpm dev                                       # server + Web 浏览器端一起（5173）
-pnpm --filter @bookdock/server run test        # 唯一有测试的包
+pnpm --filter @bookdock/server run test        # server 单测
+pnpm --filter @bookdock/desktop run test       # 桌面端网络/平台判定单测
+pnpm --filter @bookdock/desktop run tauri:build  # 打当前平台安装包
 ```
 
 ## 八、本次未覆盖 / 后续可选
@@ -209,7 +181,7 @@ pnpm --filter @bookdock/server run test        # 唯一有测试的包
 | server 启动报 `Cannot find module '@bookdock/smb/dist/index.js'` | 三包未构建 → 跑坑 2 的命令 |
 | `prisma db push` 报 `P1012 DATABASE_URL` | 环境变量缺失 → 按坑 3 配置 |
 | `curl /health` 404 | 路径不对，应为 `/api/health` |
-| 桌面端启动报 `electron/path.txt` 找不到 / esbuild deadlock | Electron 二进制未下载 → 坑 4 |
-| spawn Electron 报 `ENOENT ... Electron\n` | `path.txt` 带换行 → 坑 5 |
+| `tauri:dev` 报找不到 `cargo` / `rustc` | 未装 Rust 工具链 → 按坑 4 安装 |
+| `tauri:dev` 启动后端口占用退出 | 1424 被占用 → 释放端口（坑 5） |
 | 改 schema 后接口报类型错误 | 重跑 `prisma:generate` → `prisma:push` |
 | 豆瓣封面/元数据抓不到 | `.env` 未填 `DOUBAN_COOKIE`，预期降级，非 bug |

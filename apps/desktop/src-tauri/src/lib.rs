@@ -334,8 +334,7 @@ async fn get_home_directory() -> Result<String, String> {
         .ok_or_else(|| "Cannot find home directory".to_string())
 }
 
-/// 返回 Electron 风格的平台标识，供前端兼容适配层做平台判断
-/// （对齐原 window.electron.platform：win32 / darwin / linux）
+/// 返回平台标识（win32 / darwin / linux），供前端桌面桥做平台判断
 #[tauri::command]
 fn get_platform() -> String {
     match std::env::consts::OS {
@@ -343,6 +342,38 @@ fn get_platform() -> String {
         "macos" => "darwin".to_string(),
         other => other.to_string(),
     }
+}
+
+/// 返回当前设备名（主机名），用于桌面端扫码登录时标识设备
+#[tauri::command]
+fn get_device_name() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(name) = std::env::var("COMPUTERNAME") {
+            let name = name.trim().to_string();
+            if !name.is_empty() {
+                return name;
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Ok(output) = std::process::Command::new("hostname").output() {
+            let name = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            if !name.is_empty() {
+                return name;
+            }
+        }
+        if let Ok(name) = std::env::var("HOSTNAME") {
+            let name = name.trim().to_string();
+            if !name.is_empty() {
+                return name;
+            }
+        }
+    }
+
+    "BookDock Desktop".to_string()
 }
 
 #[tauri::command]
@@ -830,6 +861,7 @@ pub fn run() {
             read_file_text,
             get_home_directory,
             get_platform,
+            get_device_name,
             get_file_metadata,
             // Books
             get_books,
@@ -906,8 +938,7 @@ pub fn run() {
                 },
             ];
 
-            // Windows 平台：对齐原 Electron 的 frame:false 行为，去掉原生边框，
-            // 改由前端 WindowTitleBar 渲染自定义标题栏与窗口按钮。
+            // Windows 平台：去掉原生边框，改由前端 WindowTitleBar 渲染自定义标题栏与窗口按钮。
             // macOS / Linux 保留原生装饰。
             #[cfg(target_os = "windows")]
             if let Some(window) = app.get_webview_window("main") {
@@ -936,10 +967,10 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|_window, _event| {
-            // 对齐 Electron 版本的窗口语义：
+            // 窗口语义：
             // - 标题栏 X 按钮（windowControls.close）走真正关闭
             // - 最小化到托盘走显式的 minimize_to_tray 命令（win.hide()）
-            // 因此这里不再拦截 CloseRequested。托盘菜单提供独立的「退出」。
+            // 因此这里不拦截 CloseRequested。托盘菜单提供独立的「退出」。
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

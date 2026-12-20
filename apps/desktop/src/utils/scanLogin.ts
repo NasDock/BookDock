@@ -29,8 +29,9 @@ export async function collectDesktopScanLoginPayload(): Promise<ScanLoginClaimPa
 
   let deviceName = window.navigator.userAgent;
   try {
-    if ((window as any).ipcRenderer?.getName) {
-      deviceName = await (window as any).ipcRenderer.getName();
+    if (window.desktopBridge?.invoke) {
+      const name = await window.desktopBridge.invoke('get_device_name');
+      if (typeof name === 'string' && name) deviceName = name;
     }
   } catch (error) {
     console.error("Failed to resolve desktop device name", error);

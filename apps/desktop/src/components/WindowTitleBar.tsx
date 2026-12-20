@@ -1,5 +1,6 @@
 import { BookOpen, Copy, Minus, Square, X } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
+import { getDesktopBridge } from "../desktop/tauriBridge";
 
 type WindowControls = {
   minimize: () => Promise<void>;
@@ -9,27 +10,25 @@ type WindowControls = {
   onMaximizedChange: (callback: (maximized: boolean) => void) => () => void;
 };
 
-const getElectron = () =>
-  (window as any).electron as
-    | { platform?: string; windowControls?: WindowControls }
-    | undefined;
+const getWindowControls = (): WindowControls | undefined =>
+  getDesktopBridge()?.windowControls as WindowControls | undefined;
 
-/** Electron 桌面端且为 Windows —— 需要渲染自定义标题栏 */
+/** Tauri 桌面端且为 Windows —— 需要渲染自定义标题栏 */
 export function isWindowsDesktop(): boolean {
   return (
-    typeof window !== "undefined" && getElectron()?.platform === "win32"
+    typeof window !== "undefined" && getDesktopBridge()?.platform === "win32"
   );
 }
 
 /**
  * Windows 自定义标题栏：可拖拽区 + 应用标识 + 最小化/最大化/关闭按钮。
- * 原生窗口边框已在主进程通过 frame: false 去掉。
+ * 原生窗口边框已在 Rust setup 中通过 set_decorations(false) 去掉。
  */
 export default function WindowTitleBar() {
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
-    const controls = getElectron()?.windowControls;
+    const controls = getWindowControls();
     if (!controls) return;
 
     controls
@@ -58,7 +57,7 @@ export default function WindowTitleBar() {
           type="button"
           aria-label="最小化"
           title="最小化"
-          onClick={() => getElectron()?.windowControls?.minimize()}
+          onClick={() => getWindowControls()?.minimize()}
           className="flex h-9 w-11 items-center justify-center text-gray-600 transition-colors hover:bg-gray-200 dark:text-gray-300 dark:hover:bg-gray-700"
         >
           <Minus className="h-4 w-4" />
@@ -67,7 +66,7 @@ export default function WindowTitleBar() {
           type="button"
           aria-label={maximized ? "还原" : "最大化"}
           title={maximized ? "还原" : "最大化"}
-          onClick={() => getElectron()?.windowControls?.maximize()}
+          onClick={() => getWindowControls()?.maximize()}
           className="flex h-9 w-11 items-center justify-center text-gray-600 transition-colors hover:bg-gray-200 dark:text-gray-300 dark:hover:bg-gray-700"
         >
           {maximized ? (
@@ -80,7 +79,7 @@ export default function WindowTitleBar() {
           type="button"
           aria-label="关闭"
           title="关闭"
-          onClick={() => getElectron()?.windowControls?.close()}
+          onClick={() => getWindowControls()?.close()}
           className="flex h-9 w-11 items-center justify-center text-gray-600 transition-colors hover:bg-red-500 hover:text-white dark:text-gray-300"
         >
           <X className="h-4 w-4" />

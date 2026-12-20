@@ -1,13 +1,11 @@
 import { DownloadOutlined } from '@ant-design/icons';
 import { Button, Modal, Typography } from 'antd';
 import React from 'react';
+import { getDesktopBridge } from '../desktop/tauriBridge';
 import type { UpdateInfo } from '../hooks/useCheckUpdate';
+import { isWeb } from '../utils/platform';
 
 const { Paragraph, Text } = Typography;
-
-type IpcRendererBridge = {
-  openExternal: (url: string) => void;
-};
 
 interface UpdateModalProps {
   visible: boolean;
@@ -17,16 +15,19 @@ interface UpdateModalProps {
 
 const UpdateModal: React.FC<UpdateModalProps> = ({ visible, updateInfo, onCancel }) => {
   if (!updateInfo) return null;
-  const isWebRuntime = typeof window !== 'undefined' && !(window as any).ipcRenderer;
+  const isWebRuntime = isWeb();
 
   const handleDownload = () => {
-    if (updateInfo.downloadUrl) {
-        const ipcRenderer = (window as Window & { ipcRenderer?: IpcRendererBridge }).ipcRenderer;
-        if (ipcRenderer) {
-            ipcRenderer.openExternal(updateInfo.downloadUrl);
-        } else {
-            window.open(updateInfo.downloadUrl, '_blank');
-        }
+    const url = updateInfo.downloadUrl;
+    if (!url) return;
+
+    const bridge = getDesktopBridge();
+    if (bridge?.openExternal) {
+      bridge.openExternal(url).catch(() => {
+        window.open(url, '_blank');
+      });
+    } else {
+      window.open(url, '_blank');
     }
   };
 

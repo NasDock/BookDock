@@ -4,7 +4,7 @@
  * 跑法：`pnpm --filter @bookdock/desktop test`（Node 22 原生支持剥离 TS 类型后直接导入源码）。
  * 背景：
  * - Web/PWA 同源托管时默认 API 地址应为 `${location.origin}/api`，不能把用户本机
- *   localhost 当作 NAS 后端；桌面壳（Tauri/Electron）与本地 loopback 开发才回退 localhost。
+ *   localhost 当作 NAS 后端；桌面壳（Tauri）与本地 loopback 开发才回退 localhost。
  * - 探测 GET /hello 前必须去掉配置里保存的 `/api` 后缀，与移动/鸿蒙端保持一致。
  */
 import test, { beforeEach, afterEach } from 'node:test';
@@ -119,7 +119,7 @@ test('getDefaultApiBaseUrl：Web/PWA 走同源 /api，桌面壳与 loopback 回�
   });
   assert.equal(net.getDefaultApiBaseUrl(), 'http://localhost:8088/api');
 
-  // 桌面壳内（Tauri / Electron）即使页面 origin 不是 loopback 也回退 localhost
+  // 桌面壳内（Tauri）即使页面 origin 不是 loopback 也回退 localhost
   const remoteLocation = {
     protocol: 'https:',
     hostname: 'books.example.com',
@@ -128,8 +128,24 @@ test('getDefaultApiBaseUrl：Web/PWA 走同源 /api，桌面壳与 loopback 回�
   setWindow({ location: remoteLocation, __TAURI_INTERNALS__: {} });
   assert.equal(net.getDefaultApiBaseUrl(), 'http://localhost:8088/api');
 
-  setWindow({ location: remoteLocation, electron: {} });
+  setWindow({ location: remoteLocation, desktopBridge: {} });
   assert.equal(net.getDefaultApiBaseUrl(), 'http://localhost:8088/api');
+});
+
+test('桌面壳判定：desktopBridge / __TAURI_INTERNALS__ 存在时不算 Web', async () => {
+  const { isWeb, isDesktopApp } = await import('../src/utils/platform.ts');
+
+  setWindow({ location: { protocol: 'https:', hostname: 'books.example.com', origin: 'https://books.example.com' } });
+  assert.equal(isDesktopApp(), false);
+  assert.equal(isWeb(), true);
+
+  setWindow({ desktopBridge: {} });
+  assert.equal(isDesktopApp(), true);
+  assert.equal(isWeb(), false);
+
+  setWindow({ __TAURI_INTERNALS__: {} });
+  assert.equal(isDesktopApp(), true);
+  assert.equal(isWeb(), false);
 });
 
 test('checkServerConnectivity 探测 /hello 前剥离 /api 后缀与尾部斜杠', async () => {

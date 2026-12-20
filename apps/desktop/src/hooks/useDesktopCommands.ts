@@ -1,26 +1,26 @@
-// Electron bridge for IPC commands
-const getElectron = () => (window as any).electron;
-export const isDesktop = typeof window !== 'undefined' && !!(window as any).electron;
+// Desktop bridge for Tauri IPC commands
+const getDesktopBridge = () => (window as any).desktopBridge;
+export const isDesktop = typeof window !== 'undefined' && !!(window as any).desktopBridge;
 
 // For more robust detection in components
 export function checkIsDesktop() {
-  return typeof window !== 'undefined' && !!(window as any).electron;
+  return typeof window !== 'undefined' && !!(window as any).desktopBridge;
 }
 
 
 
 const invoke = async <T = any>(channel: string, ...args: any[]): Promise<T> => {
-  const electron = getElectron();
-  if (electron && electron.invoke) {
+  const bridge = getDesktopBridge();
+  if (bridge && bridge.invoke) {
     try {
-      return await electron.invoke(channel, ...args);
+      return await bridge.invoke(channel, ...args);
     } catch (error) {
       console.error(`Error invoking channel ${channel}:`, error);
       throw error;
     }
   }
-  
-  console.warn(`Electron IPC not available for channel: ${channel}. Returning default fallback.`);
+
+  console.warn(`Desktop bridge not available for channel: ${channel}. Returning default fallback.`);
   
   // Provide safe defaults for common channels
   if (channel === 'get_books' || channel === 'read_directory') {
@@ -44,9 +44,9 @@ const invoke = async <T = any>(channel: string, ...args: any[]): Promise<T> => {
 
 
 const listen = (channel: string, callback: (...args: any[]) => void) => {
-  const electron = getElectron();
-  if (electron && electron.on) {
-    return electron.on(channel, callback);
+  const bridge = getDesktopBridge();
+  if (bridge && bridge.on) {
+    return bridge.on(channel, callback);
   }
   return () => {};
 };

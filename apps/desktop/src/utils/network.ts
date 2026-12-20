@@ -22,17 +22,17 @@ function isLoopbackHost(hostname: string): boolean {
   );
 }
 
-/** 判断当前是否运行在桌面壳（Tauri / Electron）中 */
+/** 判断当前是否运行在桌面壳（Tauri）中 */
 function isDesktopRuntime(): boolean {
   if (typeof window === 'undefined') return false;
-  return '__TAURI_INTERNALS__' in window || !!(window as any).electron;
+  return '__TAURI_INTERNALS__' in window || !!window.desktopBridge;
 }
 
 /**
  * 默认 API 地址：
  * - Web / PWA：由服务端同源托管，默认走 `${location.origin}/api`（本机 loopback 开发除外），
  *   避免把用户电脑的 localhost 当成 NAS 后端。
- * - 桌面端（Tauri / Electron）与本地开发：回退到 http://localhost:8088/api。
+ * - 桌面端（Tauri）与本地开发：回退到 http://localhost:8088/api。
  */
 export function getDefaultApiBaseUrl(): string {
   if (

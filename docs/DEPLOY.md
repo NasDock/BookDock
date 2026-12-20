@@ -290,61 +290,50 @@ PORT=3000
 
 ---
 
-## Electron 桌面应用打包
+## Tauri 桌面应用打包
 
-### 构建 Windows 安装包
+桌面端基座为 Tauri 2（Rust），前端静态资源由 Vite 构建到 `apps/desktop/dist/`，再由 `src-tauri/` 打包；不再使用 Electron / electron-builder。
+
+### 本地开发
 
 ```bash
 cd BookDock
 
-# 安装 Electron Builder
-pnpm add -D electron-builder
-
-# 构建 Windows 安装包（.exe）
-pnpm desktop:build --win
-
-# 产物位置：apps/desktop/release/
+# 启动 Tauri 桌面端（自动拉起 Vite renderer，端口 1424）
+pnpm --filter @bookdock/desktop run tauri:dev
 ```
 
-### 构建 macOS 安装包
+### 构建安装包
 
 ```bash
-# 构建 macOS 安装包（.dmg）
-pnpm desktop:build --mac
+# 当前平台 release 包（macOS 会额外生成 dmg）
+pnpm --filter @bookdock/desktop run tauri:build
 
-# 产物位置：apps/desktop/release/
+# 当前平台 debug 包
+pnpm --filter @bookdock/desktop run tauri:build:debug
 ```
 
-### 构建 Linux 安装包
+产物位置：`apps/desktop/src-tauri/target/release/bundle/`（macOS：`dmg/`、`macos/`；Windows：`nsis/`、`msi/`；Linux：`appimage/`、`deb/`）。
+
+macOS 的 dmg 由 `apps/desktop/scripts/create-dmg.mjs` 生成（`tauri.conf.json` 中不配置 dmg target，避免 Tauri 内置 `bundle_dmg.sh` 在新版 macOS 上失败）。
+
+### 指定架构（macOS）
 
 ```bash
-pnpm desktop:build --linux
+pnpm --filter @bookdock/desktop exec tauri build --target aarch64-apple-darwin
+node apps/desktop/scripts/create-dmg.mjs --target aarch64-apple-darwin
 
-# 产物：.deb, .AppImage 等格式
+pnpm --filter @bookdock/desktop exec tauri build --target x86_64-apple-darwin
+node apps/desktop/scripts/create-dmg.mjs --target x86_64-apple-darwin
 ```
 
 ### 签名配置（macOS）
 
-在 `apps/desktop/src-tauri/tauri.conf.json` 中配置：
-
-```json
-{
-  "bundle": {
-    "mac": {
-      "identity": "Developer ID Application: Your Name (TEAMID)",
-      "entitlements": "./entitlements.plist"
-    }
-  }
-}
-```
+在 `apps/desktop/src-tauri/tauri.conf.json` 的 `bundle.macOS` 下配置 `signingIdentity` 等字段（字段名以 [Tauri 2 配置文档](https://v2.tauri.app/reference/config/) 为准）。
 
 ### 发布到 GitHub Releases
 
-```bash
-# 使用 GitHub Actions 自动构建发布
-# 在 .github/workflows/release.yml 中配置：
-pnpm desktop:build --publish always
-```
+由 `.github/workflows/desktop-release.yml` 在推送 `v*.*.*` tag 时自动构建三平台产物并上传 GitHub Release 与 Minio；`feat/test` 分支走 `feat-test-release.yml` 生成测试包。
 
 ---
 
