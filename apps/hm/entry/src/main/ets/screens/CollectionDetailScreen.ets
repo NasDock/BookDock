@@ -31,6 +31,7 @@ export struct CollectionDetailScreen {
 
   @State private collection: CollectionDetail | null = null;
   @State private isLoading: boolean = true;
+  @State private isDeleting: boolean = false;
 
   // ─── 主题(@State 镜像)──────────────────────────────────────────
   @State private themeBg: string = '#FFFFFF';
@@ -110,6 +111,44 @@ export struct CollectionDetailScreen {
     }
   }
 
+  // ─── 删除书单(对齐 mobile handleDeleteCollection)────────────────────
+  private handleDeleteCollection(): void {
+    if (this.isDeleting) {
+      return;
+    }
+    const name: string = this.collection ? this.collection.name : '';
+    promptAction.showDialog({
+      title: '删除书单',
+      message: `确定删除「${name}」吗？书单内的书籍不会被删除。`,
+      buttons: [
+        { text: '取消', color: this.themeTextSec },
+        { text: '删除', color: this.themeError }
+      ]
+    }).then((res: promptAction.ShowDialogSuccessResponse): void => {
+      if (res.index === 1) {
+        void this.doDeleteCollection();
+      }
+    });
+  }
+
+  private async doDeleteCollection(): Promise<void> {
+    if (this.isDeleting) {
+      return;
+    }
+    this.isDeleting = true;
+    try {
+      const api = getApiClient();
+      const res: ApiResponse<void> = await api.deleteCollection(this.collectionId);
+      if (!res.success) {
+        throw new Error(res.error ?? res.message ?? '删除书单失败');
+      }
+      popRoute();
+    } catch {
+      this.isDeleting = false;
+      promptAction.showToast({ message: '删除书单失败', duration: 2000 });
+    }
+  }
+
   // ─── 点击书籍(对齐 mobile handleBookPress)───────────────────────────
   private handleBookPress(book: Book): void {
     const p: BookParams = { book: book };
@@ -161,9 +200,19 @@ export struct CollectionDetailScreen {
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-          Column()
-            .width(40)
-            .height(40)
+          Column() {
+            Text(this.isDeleting ? '…' : '删除')
+              .fontSize(fontSizes.sm)
+              .fontColor(this.themeError)
+          }
+          .width(40)
+          .height(40)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+          .opacity(this.isDeleting ? 0.4 : 1)
+          .onClick((): void => {
+            this.handleDeleteCollection();
+          })
         }
         .width('100%')
         .padding({ left: spacing.md, right: spacing.md, top: spacing.xl + 8, bottom: spacing.md })

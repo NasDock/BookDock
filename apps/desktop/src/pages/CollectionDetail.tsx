@@ -49,6 +49,7 @@ export default function CollectionDetail() {
   const { id } = useParams<{ id: string }>();
   const [collection, setCollection] = useState<(Collection & { books: Book[] }) | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const fetchCollection = useCallback(async () => {
     if (!id) return;
@@ -82,6 +83,21 @@ export default function CollectionDetail() {
     }
   }, [id, fetchCollection]);
 
+  const handleDeleteCollection = useCallback(async () => {
+    if (!id || isDeleting) return;
+    if (!confirm(`确定删除书单「${collection?.name ?? ""}」吗？书单内的书籍不会被删除。`)) return;
+    setIsDeleting(true);
+    try {
+      const api = getApiClient();
+      const res = await api.deleteCollection(id);
+      if (!res?.success) throw new Error(res?.message || res?.error || "删除书单失败");
+      navigate("/profile", { replace: true });
+    } catch {
+      alert("删除书单失败");
+      setIsDeleting(false);
+    }
+  }, [id, isDeleting, collection?.name, navigate]);
+
   if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
@@ -110,6 +126,18 @@ export default function CollectionDetail() {
             <ArrowLeft className="w-5 h-5" />
           </button>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{collection.name}</h1>
+          <button
+            onClick={handleDeleteCollection}
+            disabled={isDeleting}
+            title="删除书单"
+            className="ml-auto p-2 text-gray-400 hover:text-red-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          >
+            {isDeleting ? (
+              <div className="animate-spin rounded-full h-4 w-4 border-2 border-gray-400 border-t-transparent" />
+            ) : (
+              <Trash2 className="w-5 h-5" />
+            )}
+          </button>
         </div>
 
         {collection.description && (

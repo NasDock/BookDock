@@ -49,6 +49,7 @@ export function CollectionDetailScreen() {
 
   const [collection, setCollection] = useState<{ name: string; description?: string; books: Book[] } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const styles = useMemo(() => createStyles(theme), [theme]);
 
@@ -90,6 +91,33 @@ export function CollectionDetailScreen() {
     ]);
   }, [collectionId, fetchCollection]);
 
+  const handleDeleteCollection = useCallback(() => {
+    if (isDeleting) return;
+    Alert.alert(
+      '删除书单',
+      `确定删除「${collection?.name ?? ''}」吗？书单内的书籍不会被删除。`,
+      [
+        { text: '取消', style: 'cancel' },
+        {
+          text: '删除',
+          style: 'destructive',
+          onPress: async () => {
+            setIsDeleting(true);
+            try {
+              const api = getApiClient();
+              const res = await api.deleteCollection(collectionId);
+              if (!res?.success) throw new Error(res?.message || res?.error || '删除书单失败');
+              navigation.goBack();
+            } catch {
+              setIsDeleting(false);
+              Alert.alert('错误', '删除书单失败');
+            }
+          },
+        },
+      ],
+    );
+  }, [collectionId, collection?.name, isDeleting, navigation]);
+
   const handleBookPress = useCallback((book: Book) => {
     navigation.navigate('BookDetails', { book });
   }, [navigation]);
@@ -120,7 +148,14 @@ export function CollectionDetailScreen() {
         <Text style={[styles.headerTitle, { color: theme.colors.text }]} numberOfLines={1}>
           {collection.name}
         </Text>
-        <View style={styles.backButton} />
+        <TouchableOpacity
+          style={[styles.backButton, isDeleting && { opacity: 0.4 }]}
+          onPress={handleDeleteCollection}
+          disabled={isDeleting}
+          accessibilityLabel="删除书单"
+        >
+          <Ionicons name="trash-outline" size={22} color={theme.colors.error} />
+        </TouchableOpacity>
       </View>
 
       {collection.description && (
