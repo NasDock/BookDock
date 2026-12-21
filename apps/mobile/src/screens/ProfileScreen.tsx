@@ -74,6 +74,7 @@ export function ProfileScreen() {
   const [menuVisible, setMenuVisible] = useState(false);
   const [syncing, setSyncing] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [editingCollection, setEditingCollection] = useState<Collection | null>(null);
   const [createKeyboardVisible, setCreateKeyboardVisible] = useState(false);
   const [newCollectionName, setNewCollectionName] = useState("");
   const [creatingCollection, setCreatingCollection] = useState(false);
@@ -165,18 +166,61 @@ export function ProfileScreen() {
     setCreatingCollection(true);
     try {
       const api = getApiClient();
-      await api.createCollection({ name });
+      if (editingCollection) {
+        await api.updateCollection(editingCollection.id, { name });
+        setEditingCollection(null);
+      } else {
+        await api.createCollection({ name });
+      }
       setNewCollectionName("");
       setShowCreateModal(false);
       await fetchData();
     } catch (error) {
-      const duplicate = (error as { response?: { status?: number } })?.response?.status === 409;
-      Alert.alert("错误", duplicate ? "已存在同名书单，请换一个名称" : "创建书单失败");
+      const status = (error as { response?: { status?: number } })?.response?.status;
+      const serverMsg = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      const fallback = editingCollection
+        ? status === 409 ? "已存在同名书单，请换一个名称" : "重命名失败"
+        : status === 409 ? "已存在同名书单，请换一个名称" : "创建书单失败";
+      Alert.alert("错误", typeof serverMsg === "string" && serverMsg ? serverMsg : fallback);
     } finally {
       creatingCollectionRef.current = false;
       setCreatingCollection(false);
     }
-  }, [newCollectionName, fetchData]);
+  }, [newCollectionName, fetchData, editingCollection]);
+
+  const handleDeleteCollection = useCallback((col: Collection) => {
+    Alert.alert("删除书单", `确定删除「${col.name}」吗？书单内的书籍不会被删除。`, [
+      { text: "取消", style: "cancel" },
+      {
+        text: "删除",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await getApiClient().deleteCollection(col.id);
+            await fetchData();
+          } catch (error) {
+            const serverMsg = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
+            Alert.alert("错误", typeof serverMsg === "string" && serverMsg ? serverMsg : "删除书单失败");
+          }
+        },
+      },
+    ]);
+  }, [fetchData]);
+
+  const handleCollectionLongPress = useCallback((col: Collection) => {
+    Alert.alert(col.name, "书单操作", [
+      {
+        text: "重命名",
+        onPress: () => {
+          setEditingCollection(col);
+          setNewCollectionName(col.name);
+          setShowCreateModal(true);
+        },
+      },
+      { text: "删除", style: "destructive", onPress: () => handleDeleteCollection(col) },
+      { text: "取消", style: "cancel" },
+    ]);
+  }, [handleDeleteCollection]);
 
   const handleSync = useCallback(async (type: "full" | "incremental") => {
     const title = type === "full" ? "全量更新" : "增量更新";
@@ -324,14 +368,34 @@ export function ProfileScreen() {
         return (
           <View style={styles.listContainer}>
             {collections.length === 0 ? (
-              <Text
-                style={[
-                  styles.emptyText,
-                  { color: theme.colors.textSecondary },
-                ]}
-              >
-                暂无书单
-              </Text>
+              <View style={styles.emptyBlock}>
+                <Ionicons
+                  name="folder-open-outline"
+                  size={44}
+                  color={theme.colors.textSecondary}
+                />
+                <Text
+                  style={[
+                    styles.emptyText,
+                    { color: theme.colors.textSecondary },
+                  ]}
+                >
+                  暂无书单
+                </Text>
+                <TouchableOpacity
+                  style={[styles.emptyAction, { borderColor: theme.colors.primary }]}
+                  onPress={() => {
+                    setEditingCollection(null);
+                    setNewCollectionName("");
+                    setShowCreateModal(true);
+                  }}
+                >
+                  <Ionicons name="add" size={18} color={theme.colors.primary} />
+                  <Text style={{ color: theme.colors.primary, fontSize: fontSizes.sm }}>
+                    新建书单
+                  </Text>
+                </TouchableOpacity>
+              </View>
             ) : (
               collections.map((col) => (
                 <TouchableOpacity
@@ -345,6 +409,8 @@ export function ProfileScreen() {
                       collectionId: col.id,
                     })
                   }
+                  onLongPress={() => handleCollectionLongPress(col)}
+                  delayLongPress={300}
                   activeOpacity={0.8}
                 >
                   <Ionicons
@@ -660,8 +726,10 @@ export function ProfileScreen() {
         onRequestClose={() => {
           // 键盘弹出时先收键盘,不要连弹窗一起关掉(否则无法点创建按钮)
           if (createKeyboardVisible) Keyboard.dismiss();
-          else if (showCreateModal) setShowCreateModal(false);
-          else setMenuVisible(false);
+          else if (showCreateModal) {
+            setShowCreateModal(false);
+            setEditingCollection(null);
+          } else setMenuVisible(false);
         }}
       >
         {showCreateModal ? (
@@ -681,7 +749,7 @@ export function ProfileScreen() {
                 ]}
               >
                 <Text style={[styles.modalTitle, { color: theme.colors.text }]}>
-                  新建书单
+                  {editingCollection ? "重命名书单" : "新建书单"}
                 </Text>
                 <TextInput
                   style={[
@@ -699,7 +767,7 @@ export function ProfileScreen() {
                       styles.modalButton,
                       { backgroundColor: theme.colors.border },
                     ]}
-                    onPress={() => { Keyboard.dismiss(); setShowCreateModal(false); }}
+                    onPress={() => { Keyboard.dismiss(); setShowCreateModal(false); setEditingCollection(null); }}
                   >
                     <Text style={{ color: theme.colors.text }}>取消</Text>
                   </TouchableOpacity>
@@ -712,7 +780,7 @@ export function ProfileScreen() {
                     disabled={creatingCollection}
                     onPress={() => { Keyboard.dismiss(); handleCreateCollection(); }}
                   >
-                    <Text style={{ color: "#fff" }}>{creatingCollection ? "创建中…" : "创建"}</Text>
+                    <Text style={{ color: "#fff" }}>{creatingCollection ? "保存中…" : editingCollection ? "保存" : "创建"}</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -730,6 +798,8 @@ export function ProfileScreen() {
                 style={styles.menuItem}
                 onPress={() => {
                   setMenuVisible(false);
+                  setEditingCollection(null);
+                  setNewCollectionName("");
                   setShowCreateModal(true);
                 }}
               >
@@ -939,6 +1009,20 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       textAlign: "center",
       padding: spacing.xl,
       fontSize: fontSizes.md,
+    },
+    emptyBlock: {
+      alignItems: "center",
+      paddingTop: spacing.xl,
+    },
+    emptyAction: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.xs,
+      borderWidth: 1,
+      borderRadius: borderRadius.full,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.sm,
+      marginTop: spacing.sm,
     },
     logoutButton: {
       flexDirection: "row",

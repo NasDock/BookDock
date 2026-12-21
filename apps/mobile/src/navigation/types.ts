@@ -27,6 +27,7 @@ export type RootStackParamList = {
   ApiTokens: undefined;
   AdminUsers: undefined;
   CollectionDetail: { collectionId: string };
+  CollectionAddBooks: { collectionId: string; collectionName?: string };
   Notes: { bookId?: string; author?: string };
   Stats: undefined;
 };

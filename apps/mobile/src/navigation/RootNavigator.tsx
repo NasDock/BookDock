@@ -15,6 +15,7 @@ import { TTSSettingsScreen } from "../screens/TTSSettingsScreen";
 import { TTSScreen } from "../screens/TTSScreen";
 import { AdminUsersScreen } from "../screens/AdminUsersScreen";
 import { CollectionDetailScreen } from "../screens/CollectionDetailScreen";
+import { CollectionAddBooksScreen } from "../screens/CollectionAddBooksScreen";
 import { BookDetailScreen } from "../screens/BookDetailScreen";
 import { AuthorDetailScreen } from "../screens/AuthorDetailScreen";
 import { NotesScreen } from "../screens/NotesScreen";
@@ -177,6 +178,11 @@ export function RootNavigator() {
             <Stack.Screen
               name="CollectionDetail"
               component={CollectionDetailScreen}
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="CollectionAddBooks"
+              component={CollectionAddBooksScreen}
               options={{ headerShown: false }}
             />
             <Stack.Screen
