@@ -366,6 +366,17 @@ class ApiClient {
     return data;
   }
 
+  async changePassword(
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<ApiResponse<{ message: string }>> {
+    const { data } = await this.client.put('/auth/password', {
+      currentPassword,
+      newPassword,
+    });
+    return data;
+  }
+
   // Book endpoints
   async getBooks(params?: { page?: number; limit?: number; search?: string }): Promise<ApiResponse<{ books: Book[]; total: number; page: number; limit: number; totalPages: number }>> {
     const { data } = await this.client.get('/books', { params });

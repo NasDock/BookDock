@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { LoginScreen } from "../screens/LoginScreen";
 import { ApiTokensScreen } from "../screens/ApiTokensScreen";
+import { ChangePasswordScreen } from "../screens/ChangePasswordScreen";
 import { MemberBenefitsScreen } from "../screens/MemberBenefitsScreen";
 import { MemberDetailScreen } from "../screens/MemberDetailScreen";
 import { MemberLoginScreen } from "../screens/MemberLoginScreen";
@@ -162,6 +163,14 @@ export function RootNavigator() {
               component={ApiTokensScreen}
               options={{
                 title: "API 令牌",
+                headerBackTitle: "返回",
+              }}
+            />
+            <Stack.Screen
+              name="ChangePassword"
+              component={ChangePasswordScreen}
+              options={{
+                title: "修改密码",
                 headerBackTitle: "返回",
               }}
             />

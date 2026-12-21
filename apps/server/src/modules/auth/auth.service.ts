@@ -13,7 +13,7 @@ import * as bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
 import { PRISMA_CLIENT } from '../../config/database.module';
 import { UserRole } from '../../common/types/prisma-compat';
-import { RegisterDto, LoginDto, AuthResponseDto, UserInfoDto } from './dto/auth.dto';
+import { RegisterDto, LoginDto, AuthResponseDto, UserInfoDto, ChangePasswordDto } from './dto/auth.dto';
 
 @Injectable()
 export class AuthService {
@@ -123,6 +123,36 @@ export class AuthService {
     } catch {
       throw new UnauthorizedException('Invalid refresh token');
     }
+  }
+
+  async changePassword(
+    userId: string,
+    dto: ChangePasswordDto,
+  ): Promise<{ message: string }> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      throw new UnauthorizedException('User not found');
+    }
+
+    const passwordValid = await bcrypt.compare(
+      dto.currentPassword,
+      user.passwordHash,
+    );
+    if (!passwordValid) {
+      throw new BadRequestException('当前密码不正确');
+    }
+
+    if (dto.currentPassword === dto.newPassword) {
+      throw new BadRequestException('新密码不能与当前密码相同');
+    }
+
+    const passwordHash = await bcrypt.hash(dto.newPassword, 12);
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash },
+    });
+
+    return { message: '密码修改成功' };
   }
 
   async getCurrentUser(userId: string): Promise<UserInfoDto> {

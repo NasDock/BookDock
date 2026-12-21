@@ -283,7 +283,7 @@ export function SettingsScreen() {
         <>
           {renderRow('lock-closed-outline', '修改密码',
             <Ionicons name="chevron-forward" size={18} color={theme.colors.textSecondary} />,
-            () => {}
+            () => navigation.navigate('ChangePassword')
           )}
           {renderRow('key-outline', 'API 令牌',
             <Ionicons name="chevron-forward" size={18} color={theme.colors.textSecondary} />,

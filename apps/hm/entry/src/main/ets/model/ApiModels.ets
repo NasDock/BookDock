@@ -311,6 +311,11 @@ export interface AuthRegisterPayload {
   confirmPassword: string;
 }
 
+export interface ChangePasswordPayload {
+  currentPassword: string;
+  newPassword: string;
+}
+
 export interface LoginResponse {
   token: string;
   user: User;
