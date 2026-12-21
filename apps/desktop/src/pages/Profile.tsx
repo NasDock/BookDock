@@ -73,6 +73,8 @@ export default function Profile() {
   const noteLimit = 20;
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newCollectionName, setNewCollectionName] = useState("");
+  const [creatingCollection, setCreatingCollection] = useState(false);
+  const creatingCollectionRef = useRef(false);
   const [showDropdown, setShowDropdown] = useState(false);
   const [syncing, setSyncing] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -224,15 +226,22 @@ export default function Profile() {
   };
 
   const handleCreateCollection = useCallback(async () => {
-    if (!newCollectionName.trim()) return;
+    const name = newCollectionName.trim();
+    if (!name || creatingCollectionRef.current) return;
+    creatingCollectionRef.current = true;
+    setCreatingCollection(true);
     try {
       const api = getApiClient();
-      await api.createCollection({ name: newCollectionName.trim() });
+      await api.createCollection({ name });
       setNewCollectionName("");
       setShowCreateModal(false);
-      fetchData();
-    } catch {
-      alert("创建书单失败");
+      await fetchData();
+    } catch (error) {
+      const duplicate = (error as { response?: { status?: number } })?.response?.status === 409;
+      alert(duplicate ? "已存在同名书单，请换一个名称" : "创建书单失败");
+    } finally {
+      creatingCollectionRef.current = false;
+      setCreatingCollection(false);
     }
   }, [newCollectionName, fetchData]);
 
@@ -733,9 +742,10 @@ export default function Profile() {
               </button>
               <button
                 onClick={handleCreateCollection}
-                className="px-4 py-2 rounded-lg bg-blue-500 text-white hover:bg-blue-600"
+                disabled={creatingCollection || !newCollectionName.trim()}
+                className="px-4 py-2 rounded-lg bg-blue-500 text-white hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                创建
+                {creatingCollection ? "创建中…" : "创建"}
               </button>
             </div>
           </div>

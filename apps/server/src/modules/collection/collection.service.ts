@@ -1,4 +1,4 @@
-import { Injectable, Inject, NotFoundException, ForbiddenException, ConflictException } from '@nestjs/common';
+import { Injectable, Inject, NotFoundException, ForbiddenException, ConflictException, BadRequestException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { PRISMA_CLIENT } from '../../config/database.module';
 
@@ -74,10 +74,19 @@ export class CollectionService {
   }
 
   async createCollection(userId: string, dto: { name: string; description?: string }) {
+    const name = dto.name?.trim();
+    if (!name) throw new BadRequestException('书单名称不能为空');
+
+    const existing = await this.prisma.collection.findFirst({
+      where: { userId, name },
+      select: { id: true },
+    });
+    if (existing) throw new ConflictException('已存在同名书单，请换一个名称');
+
     const collection = await this.prisma.collection.create({
       data: {
         userId,
-        name: dto.name,
+        name,
         description: dto.description,
       },
     });

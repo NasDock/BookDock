@@ -70,6 +70,8 @@ export struct ProfileScreen {
   @State private menuVisible: boolean = false;
   @State private showCreateModal: boolean = false;
   @State private newCollectionName: string = '';
+  @State private creatingCollection: boolean = false;
+  private creatingCollectionGuard: boolean = false;
   @State private syncing: string | null = null;
   @State private readingSummary: ReadingTimeSummary | null = null;
   @State private themeBg: string = '#FFFFFF';
@@ -165,6 +167,9 @@ export struct ProfileScreen {
       promptAction.showToast({ message: '请输入书单名称', duration: 1500 });
       return;
     }
+    if (this.creatingCollectionGuard) return;
+    this.creatingCollectionGuard = true;
+    this.creatingCollection = true;
     try {
       const api = getApiClient();
       const dto: CreateCollectionDto = { name: this.newCollectionName.trim() };
@@ -173,7 +178,10 @@ export struct ProfileScreen {
       this.showCreateModal = false;
       void this.fetchAll();
     } catch {
-      promptAction.showToast({ message: '创建书单失败', duration: 1500 });
+      promptAction.showToast({ message: '创建书单失败，请确认名称是否重复', duration: 2000 });
+    } finally {
+      this.creatingCollectionGuard = false;
+      this.creatingCollection = false;
     }
   }
 
@@ -312,7 +320,9 @@ export struct ProfileScreen {
             .onClick((): void => {
               this.showCreateModal = false;
             })
-          Button('创建')
+          Button(this.creatingCollection ? '创建中…' : '创建')
+            .enabled(!this.creatingCollection && this.newCollectionName.trim().length > 0)
+            .opacity(this.creatingCollection ? 0.5 : 1)
             .backgroundColor(this.themePrimary)
             .fontColor(Color.White)
             .layoutWeight(1)
