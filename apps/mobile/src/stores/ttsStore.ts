@@ -23,6 +23,8 @@ interface TTSStoreState {
   viewMode: ViewMode;
   // Mini player
   isMiniPlayerVisible: boolean;
+  /** 迷你播放器实际渲染高度（隐藏时为 0），供各页面/导航容器预留底部空间避免遮挡 */
+  miniPlayerHeight: number;
   // Paragraph tracking
   currentParagraph: number;
   totalParagraphs: number;
@@ -45,6 +47,7 @@ interface TTSStoreState {
   setAutoPlay: (autoPlay: boolean) => void;
   setViewMode: (mode: ViewMode) => void;
   setMiniPlayerVisible: (visible: boolean) => void;
+  setMiniPlayerHeight: (height: number) => void;
   setCurrentParagraph: (index: number) => void;
   setTotalParagraphs: (count: number) => void;
   setParagraphs: (paragraphs: Paragraph[]) => void;
@@ -70,6 +73,7 @@ export const useTTSStore = create<TTSStoreState>()(
       isAutoPlay: true,
       viewMode: 'controls',
       isMiniPlayerVisible: false,
+      miniPlayerHeight: 0,
       currentParagraph: 0,
       totalParagraphs: 0,
       paragraphs: [],
@@ -105,6 +109,8 @@ export const useTTSStore = create<TTSStoreState>()(
 
       setMiniPlayerVisible: (visible) => set({ isMiniPlayerVisible: visible }),
 
+      setMiniPlayerHeight: (height) => set({ miniPlayerHeight: height }),
+
       setCurrentParagraph: (index) => set({ currentParagraph: index }),
 
       setTotalParagraphs: (count) => set({ totalParagraphs: count }),
@@ -130,6 +136,7 @@ export const useTTSStore = create<TTSStoreState>()(
         chapterIndex: 0,
         chapters: [],
         isMiniPlayerVisible: false,
+        miniPlayerHeight: 0,
         viewMode: 'controls',
       }),
     }),

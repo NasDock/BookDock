@@ -20,7 +20,7 @@ import { AuthorDetailScreen } from "../screens/AuthorDetailScreen";
 import { NotesScreen } from "../screens/NotesScreen";
 import { SearchScreen } from "../screens/SearchScreen";
 import StatsScreen from "../screens/StatsScreen";
-import { useAuthStore, useThemeStore } from "../stores";
+import { useAuthStore, useTTSStore, useThemeStore } from "../stores";
 import { getTheme } from "../utils/theme";
 import { setNavigationBarAuto } from "../utils/navigationBar";
 import { MainTabNavigator } from "./MainTabNavigator";
@@ -34,6 +34,7 @@ export function RootNavigator() {
   const theme = getTheme(actualTheme === "dark");
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const isLoading = useAuthStore((state) => state.isLoading);
+  const miniPlayerHeight = useTTSStore((state) => state.miniPlayerHeight);
   const navigationRef = useNavigationContainerRef();
   const routeNameRef = useRef<string | undefined>();
   const [topRouteName, setTopRouteName] = useState<string | undefined>();
@@ -86,7 +87,7 @@ export function RootNavigator() {
     >
       <View style={{ flex: 1 }}>
         <Stack.Navigator
-          screenOptions={{
+          screenOptions={({ route }) => ({
           headerStyle: {
             backgroundColor: theme.colors.background,
           },
@@ -96,8 +97,17 @@ export function RootNavigator() {
           },
           contentStyle: {
             backgroundColor: theme.colors.background,
+            // 为悬浮迷你播放器预留底部空间：Main 由 Tab 场景容器处理，
+            // Reader 自带底部工具栏、TTSScreen 不展示播放器，均不额外留白
+            paddingBottom:
+              miniPlayerHeight > 0 &&
+              route.name !== "Main" &&
+              route.name !== "Reader" &&
+              route.name !== "TTSScreen"
+                ? miniPlayerHeight
+                : 0,
           },
-        }}
+        })}
       >
         {!isAuthenticated ? (
           <Stack.Screen

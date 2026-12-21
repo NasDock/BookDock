@@ -245,12 +245,38 @@ export function TTSMiniPlayer({ topRouteName }: TTSMiniPlayerProps) {
     ttsStore.state === 'playing' ||
     ttsStore.state === 'paused' ||
     ttsStore.state === 'loading';
-  if (
+  const isHidden =
     !ttsStore.currentBookId ||
     !isPlaybackActive ||
     topRouteName === 'TTSScreen' ||
-    topRouteName === 'Login'
-  ) {
+    topRouteName === 'Login';
+
+  // 播放器隐藏时把占用高度清零，让页面底部留白随之收起
+  useEffect(() => {
+    if (isHidden) {
+      useTTSStore.getState().setMiniPlayerHeight(0);
+    }
+    return () => {
+      useTTSStore.getState().setMiniPlayerHeight(0);
+    };
+  }, [isHidden]);
+
+  // 关闭迷你播放器：保存进度、停止播放并隐藏
+  const handleClose = useCallback(async () => {
+    const s = useTTSStore.getState();
+    await persistMiniProgress(s.currentParagraph);
+    try {
+      await TrackPlayer.pause();
+      await TrackPlayer.reset();
+    } catch (e) {
+      console.error('[TTSMiniPlayer] Close error:', e);
+    }
+    s.setState('idle');
+    s.setMiniPlayerVisible(false);
+    s.setCurrentParagraph(0);
+  }, [persistMiniProgress]);
+
+  if (isHidden) {
     return null;
   }
 
@@ -264,6 +290,13 @@ export function TTSMiniPlayer({ topRouteName }: TTSMiniPlayerProps) {
             bottom: bottomOffset,
           },
         ]}
+        onLayout={(e) => {
+          const height = Math.round(e.nativeEvent.layout.height);
+          const store = useTTSStore.getState();
+          if (store.miniPlayerHeight !== height) {
+            store.setMiniPlayerHeight(height);
+          }
+        }}
       >
         {/* Progress bar at top - overall chapter progress */}
         <View style={[styles.progressBar, { backgroundColor: theme.colors.border + '40' }]}>
@@ -309,23 +342,32 @@ export function TTSMiniPlayer({ topRouteName }: TTSMiniPlayerProps) {
           {/* Controls */}
           <View style={styles.controls}>
             <TouchableOpacity onPress={handleSkipBack} style={styles.controlButton}>
-              <Ionicons name="play-skip-back-outline" size={22} color={theme.colors.text} />
+              <Ionicons name="play-skip-back-outline" size={20} color={theme.colors.text} />
             </TouchableOpacity>
 
             <TouchableOpacity onPress={handlePlayPause} style={styles.controlButton}>
               <Ionicons
                 name={isPlaying ? 'pause' : 'play'}
-                size={24}
+                size={22}
                 color={theme.colors.primary}
               />
             </TouchableOpacity>
 
             <TouchableOpacity onPress={handleSkipForward} style={styles.controlButton}>
-              <Ionicons name="play-skip-forward-outline" size={22} color={theme.colors.text} />
+              <Ionicons name="play-skip-forward-outline" size={20} color={theme.colors.text} />
             </TouchableOpacity>
 
             <TouchableOpacity onPress={handleChapterList} style={styles.controlButton}>
-              <Ionicons name="list-outline" size={20} color={theme.colors.textSecondary} />
+              <Ionicons name="list-outline" size={18} color={theme.colors.textSecondary} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={handleClose}
+              style={styles.controlButton}
+              accessibilityLabel="关闭播放器"
+              hitSlop={{ top: 8, bottom: 8, left: 4, right: 8 }}
+            >
+              <Ionicons name="close" size={18} color={theme.colors.textSecondary} />
             </TouchableOpacity>
           </View>
         </View>
@@ -456,10 +498,10 @@ function createStyles(theme: ReturnType<typeof getTtsTheme>) {
     controls: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.sm,
+      gap: 2,
     },
     controlButton: {
-      padding: spacing.sm,
+      padding: 6,
     },
     // Modal styles
     modalOverlay: {

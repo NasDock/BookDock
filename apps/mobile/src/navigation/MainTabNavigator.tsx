@@ -4,7 +4,7 @@ import { View } from 'react-native';
 import { LibraryScreen } from '../screens/LibraryScreen';
 import { RecommendScreen } from '../screens/RecommendScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
-import { useThemeStore } from '../stores';
+import { useTTSStore, useThemeStore } from '../stores';
 import { getTheme } from '../utils/theme';
 import type { MainTabParamList } from './types';
 
@@ -15,10 +15,16 @@ const Tab = createBottomTabNavigator<MainTabParamList>();
 export function MainTabNavigator() {
   const actualTheme = useThemeStore((state) => state.actualTheme);
   const theme = getTheme(actualTheme === 'dark');
+  const miniPlayerHeight = useTTSStore((state) => state.miniPlayerHeight);
 
   return (
     <View style={{ flex: 1 }}>
       <Tab.Navigator
+        // 为悬浮在 tab bar 上方的迷你播放器预留高度，避免遮挡页面底部内容
+        sceneContainerStyle={{
+          paddingBottom: miniPlayerHeight,
+          backgroundColor: theme.colors.background,
+        }}
         screenOptions={{
           tabBarActiveTintColor: theme.colors.primary,
           tabBarInactiveTintColor: theme.colors.textSecondary,

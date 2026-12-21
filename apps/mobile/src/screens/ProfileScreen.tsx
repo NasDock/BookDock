@@ -14,6 +14,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -75,6 +76,8 @@ export function ProfileScreen() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createKeyboardVisible, setCreateKeyboardVisible] = useState(false);
   const [newCollectionName, setNewCollectionName] = useState("");
+  const [creatingCollection, setCreatingCollection] = useState(false);
+  const creatingCollectionRef = useRef(false);
   const [readingSummary, setReadingSummary] = useState<{
     todaySecs: number;
     weekSecs: number;
@@ -152,18 +155,26 @@ export function ProfileScreen() {
   );
 
   const handleCreateCollection = useCallback(async () => {
-    if (!newCollectionName.trim()) {
+    const name = newCollectionName.trim();
+    if (!name) {
       Alert.alert("提示", "请输入书单名称");
       return;
     }
+    if (creatingCollectionRef.current) return;
+    creatingCollectionRef.current = true;
+    setCreatingCollection(true);
     try {
       const api = getApiClient();
-      await api.createCollection({ name: newCollectionName.trim() });
+      await api.createCollection({ name });
       setNewCollectionName("");
       setShowCreateModal(false);
-      fetchData();
-    } catch {
-      Alert.alert("错误", "创建书单失败");
+      await fetchData();
+    } catch (error) {
+      const duplicate = (error as { response?: { status?: number } })?.response?.status === 409;
+      Alert.alert("错误", duplicate ? "已存在同名书单，请换一个名称" : "创建书单失败");
+    } finally {
+      creatingCollectionRef.current = false;
+      setCreatingCollection(false);
     }
   }, [newCollectionName, fetchData]);
 
@@ -696,10 +707,12 @@ export function ProfileScreen() {
                     style={[
                       styles.modalButton,
                       { backgroundColor: theme.colors.primary },
+                      creatingCollection && { opacity: 0.5 },
                     ]}
+                    disabled={creatingCollection}
                     onPress={() => { Keyboard.dismiss(); handleCreateCollection(); }}
                   >
-                    <Text style={{ color: "#fff" }}>创建</Text>
+                    <Text style={{ color: "#fff" }}>{creatingCollection ? "创建中…" : "创建"}</Text>
                   </TouchableOpacity>
                 </View>
               </View>
