@@ -98,7 +98,7 @@ pnpm --filter @bookdock/desktop run test       # desktop 网络/平台判定单�
 ## 发布与 CI
 
 - 测试包：推送 `feat/test` 分支或手动触发 **Test Build (feat/test)** workflow（`feat-test-release.yml`），含桌面端、Android APK、鸿蒙 HAP 与服务端 Docker 镜像。
-  - 鸿蒙 HAP 在 `macos-15`（Apple Silicon）runner 上构建，工具链来自公共镜像 `monster-echo/harmonyos-cli`（按版本缓存并校验 SHA256），见 workflow `build-harmony` job。
+  - 鸿蒙 HAP 在桌面端 macOS job（`macos-latest`，Apple Silicon）末尾顺序构建，与桌面端共用同一个 macOS runner（避免额外申请 macOS job 排队 15 分钟被取消）；工具链来自公共镜像 `monster-echo/harmonyos-cli`（按版本缓存并校验 SHA256）。
   - 鸿蒙签名通过仓库 Secrets 注入：`HARMONY_SIGNING_P12` / `HARMONY_SIGNING_CER` / `HARMONY_SIGNING_P7B`（文件 base64）、`HARMONY_KEY_ALIAS` / `HARMONY_KEY_PASSWORD` / `HARMONY_STORE_PASSWORD`；未配置时产出并上传 `BookDock-{version}-harmony-unsigned.hap`（未签名不可直接安装），配置后产出 `BookDock-{version}-harmony.hap`。
 - 正式包：`pnpm release patch|minor|major|x.y.z`（`scripts/release.js` 会统一改所有包版本 + `expo prebuild` 并打 `vX.Y.Z` tag），推送 tag 后触发 desktop / android / docker 三个 release workflow。
 
@@ -112,7 +112,7 @@ pnpm --filter @bookdock/desktop run test       # desktop 网络/平台判定单�
 | 桌面端 | Windows exe / macOS dmg / Linux AppImage + deb | Tauri 2（`tauri build`），tag 或 `feat/test` 触发 CI |
 | 移动端 Android | `BookDock-{version}.apk` | Gradle，CI 构建 |
 | 移动端 iOS | 无 CI 产物 | 仅本地 `expo run:ios` |
-| HarmonyOS | HAP | 测试包由 CI `build-harmony` job 构建（未配置签名 Secrets 时为 unsigned）；正式发布仍由 `apps/hm` 用 DevEco/hvigor 手动构建 |
+| HarmonyOS | HAP | 测试包由 CI 桌面端 macOS job 内顺序构建（未配置签名 Secrets 时为 unsigned）；正式发布仍由 `apps/hm` 用 DevEco/hvigor 手动构建 |
 
 镜像发布到 ghcr.io / Docker Hub（`mmdctjj/bookdock`）/ Harbor（见 `docker-publish.yml`）。
 
