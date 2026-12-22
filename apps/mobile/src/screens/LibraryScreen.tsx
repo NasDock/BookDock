@@ -215,14 +215,12 @@ export function LibraryScreen() {
 
     setDownloadingId(book.id);
     try {
-      const path = await downloadBook(book);
-      if (path) {
-        Alert.alert('成功', '书籍已下载，可离线阅读');
-      } else {
-        Alert.alert('错误', '下载失败');
-      }
-    } catch {
-      Alert.alert('错误', '下载失败');
+      await downloadBook(book);
+      Alert.alert('成功', '书籍已下载，可离线阅读');
+    } catch (e) {
+      console.error('下载书籍失败:', e);
+      const message = e instanceof Error ? e.message : String(e);
+      Alert.alert('下载失败', message || '未知错误');
     } finally {
       setDownloadingId(null);
     }
