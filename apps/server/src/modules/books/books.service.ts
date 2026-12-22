@@ -1332,6 +1332,19 @@ export class BooksService implements OnModuleInit {
       throw new NotFoundException(`Book with id ${id} not found`);
     }
 
+    // resolveEbookPath 在所有书库根目录都找不到文件时会回退到主根目录拼出
+    // 一个并不存在的路径。此前直接交给 res.sendFile，ENOENT 会被全局过滤器
+    // 当成未知异常返回 500；这里提前检查并给出可定位的 404 原因。
+    const resolvedPath = this.resolveEbookPath(book.filePath);
+    if (!existsSync(resolvedPath)) {
+      this.logger.warn(
+        `[download] book ${id} file missing: filePath="${book.filePath}" resolved="${resolvedPath}" roots=${JSON.stringify(this.nasEbookPaths)}`,
+      );
+      throw new NotFoundException(
+        `书籍文件不存在：${resolvedPath}（请检查 NAS 挂载或重新同步书库）`,
+      );
+    }
+
     // Increment download count
     await this.prisma.book.update({
       where: { id },
@@ -1349,10 +1362,11 @@ export class BooksService implements OnModuleInit {
       other: 'application/octet-stream',
     };
 
+    const format = (book.format || '').toLowerCase();
     return {
-      path: this.resolveEbookPath(book.filePath),
-      filename: `${book.title}.${book.format}`,
-      contentType: formatMimeTypes[book.format as BookFormat],
+      path: resolvedPath,
+      filename: `${book.title}.${format || 'bin'}`,
+      contentType: formatMimeTypes[format as BookFormat] || 'application/octet-stream',
     };
   }
 

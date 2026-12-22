@@ -275,6 +275,22 @@ export const useLibraryStore = create<LibraryState>()(
         }
 
         if (result.status !== 200) {
+          // downloadAsync 会把非 2xx 的响应体也写进本地文件，先读出服务端
+          // 返回的错误信息（如 404 的具体缺失路径），再清理文件。
+          let serverMessage = '';
+          try {
+            const raw = await FileSystem.readAsStringAsync(localPath);
+            try {
+              const parsed = JSON.parse(raw);
+              if (parsed && typeof parsed.message === 'string') {
+                serverMessage = parsed.message;
+              }
+            } catch {
+              serverMessage = raw.trim().slice(0, 200);
+            }
+          } catch {
+            // 忽略读取错误体失败
+          }
           await FileSystem.deleteAsync(localPath, { idempotent: true }).catch(() => {});
           const hint =
             result.status === 401 || result.status === 403
@@ -282,8 +298,12 @@ export const useLibraryStore = create<LibraryState>()(
               : result.status === 404
                 ? '服务器上找不到该书籍文件'
                 : '服务器返回异常';
-          console.error('Failed to download book: HTTP', result.status);
-          throw new Error(`HTTP ${result.status}，${hint}`);
+          console.error('Failed to download book: HTTP', result.status, serverMessage);
+          throw new Error(
+            serverMessage
+              ? `HTTP ${result.status}：${serverMessage}`
+              : `HTTP ${result.status}，${hint}`,
+          );
         }
 
         const downloadedInfo = await FileSystem.getInfoAsync(localPath);
