@@ -174,3 +174,13 @@ jobs:
             find apps/desktop/src-tauri/target -path '*/release/bundle/*' -name "*.$ext" -exec cp {} release-upload/ \; 2>/dev/null || true
           done
           aws s3 sync release-upload/ "s3://${MINIO_BUCKET}/bookdock/releases/${{ steps.version.outputs.version }}/" --endpoint-url "${MINIO_ENDPOINT}"
+
+  # 鸿蒙 HAP 独立 job：与桌面端并行构建，签名后随正式 Release 发布并同步 Minio
+  build-harmony:
+    name: Build Hongmeng
+    uses: ./.github/workflows/harmony-build.yml
+    with:
+      mode: release
+    secrets: inherit
+    permissions:
+      contents: write
