@@ -98,10 +98,10 @@ pnpm --filter @bookdock/desktop run test       # desktop 网络/平台判定单�
 ## 发布与 CI
 
 - 测试包：推送 `feat/test` 分支或手动触发 **Test Build (feat/test)** workflow（`feat-test-release.yml`），含桌面端、Android APK、鸿蒙 HAP 与服务端 Docker 镜像。
-  - 鸿蒙 HAP 由独立 job **Build Hongmeng** 构建，复用 `.github/workflows/harmony-build.yml`（macOS runner，`mode=test`）；同一分支连续推送时 `concurrency` 只保留最新一次运行。
+  - 鸿蒙 HAP 由独立 job **Build Hongmeng** 构建，复用复合 Action `.github/actions/harmony-build`（macOS runner，`mode=test`）；同一分支连续推送时 `concurrency` 只保留最新一次运行。
   - 工具链来自公共镜像 `monster-echo/harmonyos-cli`（按版本缓存并校验 SHA256）。
   - 鸿蒙签名通过仓库 Secrets 注入：`HARMONY_SIGNING_P12` / `HARMONY_SIGNING_CER` / `HARMONY_SIGNING_P7B`（文件 base64）、`HARMONY_KEY_ALIAS` / `HARMONY_KEY_PASSWORD` / `HARMONY_STORE_PASSWORD`；未配置时产出并上传 `BookDock-{version}-harmony-unsigned.hap`（未签名不可直接安装），配置后产出 `BookDock-{version}-harmony.hap`。
-- 正式包：`pnpm release patch|minor|major|x.y.z`（`scripts/release.js` 会统一改所有包版本 + `expo prebuild` 并打 `vX.Y.Z` tag），推送 tag 后触发 desktop / android / docker 三个 release workflow；`desktop-release.yml` 中的 **Build Hongmeng** job 同样复用 `harmony-build.yml`（`mode=release`），签名后随正式 Release 发布并同步 Minio。
+- 正式包：`pnpm release patch|minor|major|x.y.z`（`scripts/release.js` 会统一改所有包版本 + `expo prebuild` 并打 `vX.Y.Z` tag），推送 tag 后触发 desktop / android / docker 三个 release workflow；`desktop-release.yml` 中的 **Build Hongmeng** job 同样复用 `.github/actions/harmony-build`（`mode=release`），签名后随正式 Release 发布并同步 Minio。
 
 ## 部署平台
 
@@ -113,7 +113,7 @@ pnpm --filter @bookdock/desktop run test       # desktop 网络/平台判定单�
 | 桌面端 | Windows exe / macOS dmg / Linux AppImage + deb | Tauri 2（`tauri build`），tag 或 `feat/test` 触发 CI |
 | 移动端 Android | `BookDock-{version}.apk` | Gradle，CI 构建 |
 | 移动端 iOS | 无 CI 产物 | 仅本地 `expo run:ios` |
-| HarmonyOS | HAP | `harmony-build.yml` 在 macOS runner 上经 hvigor 构建（测试包 `feat-test-release.yml` / 正式包 `desktop-release.yml` 的 **Build Hongmeng** job 共用；未配置签名 Secrets 时为 unsigned），也可本地用 DevEco/hvigor 构建 |
+| HarmonyOS | HAP | `.github/actions/harmony-build` 在 macOS runner 上经 hvigor 构建（测试包 `feat-test-release.yml` / 正式包 `desktop-release.yml` 的 **Build Hongmeng** job 共用；未配置签名 Secrets 时为 unsigned），也可本地用 DevEco/hvigor 构建 |
 
 镜像发布到 ghcr.io / Docker Hub（`mmdctjj/bookdock`）/ Harbor（见 `docker-publish.yml`）。
 

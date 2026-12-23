@@ -178,9 +178,28 @@ jobs:
   # 鸿蒙 HAP 独立 job：与桌面端并行构建，签名后随正式 Release 发布并同步 Minio
   build-harmony:
     name: Build Hongmeng
-    uses: ./.github/workflows/harmony-build.yml
-    with:
-      mode: release
-    secrets: inherit
+    runs-on: macos-latest
+    timeout-minutes: 45
     permissions:
       contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build, Sign & Publish HarmonyOS HAP
+        uses: ./.github/actions/harmony-build
+        with:
+          mode: release
+          release-token: ${{ github.token }}
+        env:
+          HARMONY_SIGNING_P12: ${{ secrets.HARMONY_SIGNING_P12 }}
+          HARMONY_SIGNING_CER: ${{ secrets.HARMONY_SIGNING_CER }}
+          HARMONY_SIGNING_P7B: ${{ secrets.HARMONY_SIGNING_P7B }}
+          HARMONY_KEY_ALIAS: ${{ secrets.HARMONY_KEY_ALIAS }}
+          HARMONY_KEY_PASSWORD: ${{ secrets.HARMONY_KEY_PASSWORD }}
+          HARMONY_STORE_PASSWORD: ${{ secrets.HARMONY_STORE_PASSWORD }}
+          MINIO_ENDPOINT: ${{ secrets.MINIO_ENDPOINT }}
+          MINIO_BUCKET: ${{ secrets.MINIO_BUCKET }}
+          MINIO_ACCESS: ${{ secrets.MINIO_ACCESS }}
+          MINIO_SECRET: ${{ secrets.MINIO_SECRET }}
+          MINIO_REGION: ${{ secrets.MINIO_REGION || 'us-east-1' }}
