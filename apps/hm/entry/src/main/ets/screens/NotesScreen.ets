@@ -6,7 +6,7 @@
 //   3. Ionicons trash/create-outline → AppIcon(Close / DocText)
 //   4. toLocaleString('zh-CN', options) → 手写 formatDate(ArkTS 严格模式兼容)
 import { promptAction } from '@kit.ArkUI';
-import { ApiResponse, Note, NotesListResponse, NotesQuery } from '../model/ApiModels';
+import { ApiResponse, Book, Note, NotesListResponse, NotesQuery } from '../model/ApiModels';
 import { getApiClient } from '../network/ApiClient';
 import { ThemeStore, Theme, spacing, fontSizes, borderRadius } from '../theme/Theme';
 import { AppIcon, AppIconKind } from '../components/AppIcon';
