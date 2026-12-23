@@ -175,18 +175,10 @@ jobs:
           done
           aws s3 sync release-upload/ "s3://${MINIO_BUCKET}/bookdock/releases/${{ steps.version.outputs.version }}/" --endpoint-url "${MINIO_ENDPOINT}"
 
-  # 鸿蒙 HAP 独立 job：与桌面端并行构建，签名后随正式 Release 发布并同步 Minio
-  build-harmony:
-    name: Build Hongmeng
-    runs-on: macos-latest
-    timeout-minutes: 45
-    permissions:
-      contents: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Build, Sign & Publish HarmonyOS HAP
+      # HarmonyOS HAP 与桌面端共用同一个 macOS runner 顺序构建：
+      # 实测独立申请第二个 macOS job 会争抢托管 arm64 runner，排队 15 分钟被取消并连带桌面端失败
+      - name: Build & Publish HarmonyOS HAP
+        if: matrix.platform == 'mac'
         uses: ./.github/actions/harmony-build
         with:
           mode: release
