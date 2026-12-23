@@ -37,6 +37,7 @@ import type { RootStackParamList } from "../navigation/types";
 import { getCoverImageUrl } from "../services/api";
 import { useAuthStore, useLibraryStore, useThemeStore } from "../stores";
 import { borderRadius, fontSizes, getTheme, spacing } from "../utils/theme";
+import { NoteDetailModal } from "../components/NoteDetailModal";
 
 function getBookGradient(title: string): string[] {
   const gradients = [
@@ -70,6 +71,7 @@ export function ProfileScreen() {
   const [collections, setCollections] = useState<Collection[]>([]);
   const [favorites, setFavorites] = useState<Book[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
+  const [selectedNote, setSelectedNote] = useState<Note | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [menuVisible, setMenuVisible] = useState(false);
   const [syncing, setSyncing] = useState<string | null>(null);
@@ -512,8 +514,10 @@ export function ProfileScreen() {
               </Text>
             ) : (
               notes.map((note) => (
-                <View
+                <TouchableOpacity
                   key={note.id}
+                  activeOpacity={0.8}
+                  onPress={() => setSelectedNote(note)}
                   style={[
                     styles.noteCard,
                     { backgroundColor: theme.colors.surface },
@@ -568,7 +572,7 @@ export function ProfileScreen() {
                   >
                     {new Date(note.createdAt).toLocaleString("zh-CN")}
                   </Text>
-                </View>
+                </TouchableOpacity>
               ))
             )}
           </View>
@@ -887,6 +891,10 @@ export function ProfileScreen() {
         )}
       </Modal>
 
+      <NoteDetailModal
+        note={selectedNote}
+        onClose={() => setSelectedNote(null)}
+      />
     </View>
   );
 }

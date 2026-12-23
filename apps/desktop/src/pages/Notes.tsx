@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { getApiClient, type Note } from "@bookdock/api-client";
+import NoteDetailModal from "../components/NoteDetailModal";
 import {
   ArrowLeft,
   Trash2,
@@ -50,6 +51,7 @@ export default function Notes() {
   const authorParam = searchParams.get("author");
 
   const [notes, setNotes] = useState<Note[]>([]);
+  const [selectedNote, setSelectedNote] = useState<Note | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [authorSearch, setAuthorSearch] = useState(authorParam || "");
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -212,7 +214,8 @@ export default function Notes() {
             {notes.map((note) => (
               <div
                 key={note.id}
-                className="bg-white dark:bg-gray-800 rounded-xl p-5 shadow-sm hover:shadow-md transition-shadow"
+                onClick={() => setSelectedNote(note)}
+                className="bg-white dark:bg-gray-800 rounded-xl p-5 shadow-sm hover:shadow-md transition-shadow cursor-pointer"
               >
                 <div className="flex items-start gap-4">
                   {/* Book cover / color indicator */}
@@ -236,7 +239,11 @@ export default function Notes() {
                       <div className="flex items-center gap-2 min-w-0">
                         <span
                           className="text-sm font-medium text-gray-900 dark:text-white truncate cursor-pointer hover:text-blue-500"
-      
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            navigate(`/book/${note.bookId}/detail`);
+                          }}
+                          title="查看书籍详情"
                         >
                           {note.bookTitle || "未知名称"}
                         </span>
@@ -253,7 +260,7 @@ export default function Notes() {
                           {formatDate(note.createdAt)}
                         </span>
                         <button
-                          onClick={() => handleDelete(note.id)}
+                          onClick={(e) => { e.stopPropagation(); handleDelete(note.id); }}
                           disabled={deletingId === note.id}
                           className="p-1.5 text-gray-400 hover:text-red-500 dark:hover:text-red-400 transition-colors"
                           title="删除笔记"
@@ -323,6 +330,9 @@ export default function Notes() {
           </div>
         )}
       </div>
+
+      {/* Note Detail Modal */}
+      <NoteDetailModal note={selectedNote} onClose={() => setSelectedNote(null)} />
     </div>
   );
 }

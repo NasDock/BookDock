@@ -1,9 +1,10 @@
 // @ts-nocheck
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { getApiClient, Book, Collection } from "@bookdock/api-client";
+import { getApiClient, Book, Collection, Note } from "@bookdock/api-client";
 import { useAuthStore } from "../stores/authStore";
 import { getCoverImageUrl } from "../utils/network";
+import NoteDetailModal from "../components/NoteDetailModal";
 import {
   BookOpen,
   Heart,
@@ -64,7 +65,8 @@ export default function Profile() {
   const [collections, setCollections] = useState<Collection[]>([]);
   const [favorites, setFavorites] = useState<Book[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [notes, setNotes] = useState<any[]>([]);
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [selectedNote, setSelectedNote] = useState<Note | null>(null);
   const [notesLoading, setNotesLoading] = useState(false);
   const [notePage, setNotePage] = useState(1);
   const [noteTotal, setNoteTotal] = useState(0);
@@ -336,7 +338,8 @@ export default function Profile() {
               {notes.map((note) => (
                 <div
                   key={note.id}
-                  className="bg-white dark:bg-gray-800 rounded-xl p-5 shadow-sm hover:shadow-md transition-shadow"
+                  onClick={() => setSelectedNote(note)}
+                  className="bg-white dark:bg-gray-800 rounded-xl p-5 shadow-sm hover:shadow-md transition-shadow cursor-pointer"
                 >
                   <div className="flex items-start gap-4">
                     <div
@@ -354,7 +357,11 @@ export default function Profile() {
                         <div className="flex items-center gap-2 min-w-0">
                           <span
                             className="text-sm font-medium text-gray-900 dark:text-white truncate cursor-pointer hover:text-blue-500"
-      
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(`/book/${note.bookId}/detail`);
+                            }}
+                            title="查看书籍详情"
                           >
                             {note.bookTitle || "未知名称"}
                           </span>
@@ -371,7 +378,7 @@ export default function Profile() {
                             {formatDate(note.createdAt)}
                           </span>
                           <button
-                            onClick={() => handleDeleteNote(note.id)}
+                            onClick={(e) => { e.stopPropagation(); handleDeleteNote(note.id); }}
                             disabled={deletingNoteId === note.id}
                             className="p-1.5 text-gray-400 hover:text-red-500 dark:hover:text-red-400 transition-colors"
                             title="删除笔记"
@@ -715,6 +722,9 @@ export default function Profile() {
 
       {/* Content */}
       {renderContent()}
+
+      {/* Note Detail Modal */}
+      <NoteDetailModal note={selectedNote} onClose={() => setSelectedNote(null)} />
 
       {/* Create Collection Modal */}
       {showCreateModal && (
