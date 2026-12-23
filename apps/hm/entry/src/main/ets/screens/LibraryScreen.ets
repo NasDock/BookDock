@@ -9,13 +9,13 @@ import { pushRoute, RouteName, BookParams } from '../router/AppRouter';
 import { AppIcon, AppIconKind } from '../components/AppIcon';
 import { display, promptAction } from '@kit.ArkUI';
 
-// 书仓网格列数(单位 vp):手机保持 3 列,pad 竖屏/横屏按宽度加密,避免封面过大浪费空间
+// 书仓网格列数(单位 vp):阈值与 mobile LibraryScreen.tsx 的 getGridColumns 保持一致
+// (手机宽度 400~499vp 仍保持 3 列,>=500vp 才升 4 列,避免与 Android 端列数不一致)
 function getGridColumns(screenWidthVp: number): number {
   if (screenWidthVp >= 1200) return 8;
   if (screenWidthVp >= 900) return 7;
   if (screenWidthVp >= 700) return 6;
-  if (screenWidthVp >= 550) return 5;
-  if (screenWidthVp >= 400) return 4;
+  if (screenWidthVp >= 500) return 4;
   return 3;
 }
 

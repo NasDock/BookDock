@@ -124,8 +124,18 @@ function PasswordChangeSection() {
     e.preventDefault();
     setMessage(null);
 
+    if (!currentPassword) {
+      setMessage({ type: "error", text: "请输入当前密码" });
+      return;
+    }
+
     if (newPassword.length < 6) {
       setMessage({ type: "error", text: "新密码长度至少为6位" });
+      return;
+    }
+
+    if (newPassword === currentPassword) {
+      setMessage({ type: "error", text: "新密码不能与当前密码相同" });
       return;
     }
 
@@ -137,19 +147,26 @@ function PasswordChangeSection() {
     setIsLoading(true);
     try {
       const apiClient = getApiClient();
-      const response = await apiClient.updateUser(user!.id, {
-        password: newPassword,
-      } as Partial<User>);
+      const response = await apiClient.changePassword(currentPassword, newPassword);
       if (response.success) {
         setMessage({ type: "success", text: "密码修改成功" });
         setCurrentPassword("");
         setNewPassword("");
         setConfirmPassword("");
       } else {
-        setMessage({ type: "error", text: response.error || "修改失败" });
+        setMessage({
+          type: "error",
+          text: (response.message as string) || response.error || "修改失败",
+        });
       }
-    } catch {
-      setMessage({ type: "error", text: "修改失败，请稍后重试" });
+    } catch (error: any) {
+      const message = error?.response?.data?.message;
+      setMessage({
+        type: "error",
+        text:
+          (Array.isArray(message) ? message.join("；") : message) ||
+          "修改失败，请稍后重试",
+      });
     } finally {
       setIsLoading(false);
     }

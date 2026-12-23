@@ -201,7 +201,9 @@ export function SettingsScreen() {
       onPress={onPress}
       disabled={!onPress}
     >
-      <Ionicons name={icon as any} size={20} color={iconColor || theme.colors.primary} />
+      <View style={styles.rowIcon}>
+        <Ionicons name={icon as any} size={20} color={iconColor || theme.colors.primary} />
+      </View>
       <Text style={styles.rowLabel}>{label}</Text>
       <View style={styles.rowValue}>{value}</View>
     </TouchableOpacity>
@@ -234,7 +236,7 @@ export function SettingsScreen() {
         <>
           {renderRow('person-outline', '用户名', <Text style={styles.rowValueText}>{user?.username || '-'}</Text>)}
           <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
-          {renderRow('crown-outline', '会员类型',
+          {renderRow('diamond-outline', '会员类型',
             <View style={styles.rowValueRow}>
               <Text style={styles.rowValueText}>{vipTier === 'LIFETIME' ? '永久卡' : vipTier === 'BASIC' ? '年卡' : '免费版'}</Text>
               {isVip && <Ionicons name="chevron-forward" size={18} color={theme.colors.textSecondary} />}
@@ -281,7 +283,7 @@ export function SettingsScreen() {
         <>
           {renderRow('lock-closed-outline', '修改密码',
             <Ionicons name="chevron-forward" size={18} color={theme.colors.textSecondary} />,
-            () => {}
+            () => navigation.navigate('ChangePassword')
           )}
           {renderRow('key-outline', 'API 令牌',
             <Ionicons name="chevron-forward" size={18} color={theme.colors.textSecondary} />,
@@ -394,6 +396,12 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       flexDirection: 'row',
       alignItems: 'center',
       padding: spacing.md,
+    },
+    rowIcon: {
+      // 固定图标列宽,避免不同图标字形宽度不一致导致标题不左对齐
+      width: 20,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     rowLabel: {
       flex: 1,

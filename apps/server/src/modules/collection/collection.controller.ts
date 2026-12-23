@@ -22,7 +22,7 @@ export class CollectionController {
   constructor(private readonly collectionService: CollectionService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Get my collections' })
+  @ApiOperation({ summary: 'Get my collections (with bookIds for membership state)' })
   async getCollections(@CurrentUser('sub') userId: string) {
     return this.collectionService.getCollections(userId);
   }
@@ -82,5 +82,45 @@ export class CollectionController {
     @Param('bookId', ParseUUIDPipe) bookId: string,
   ) {
     return this.collectionService.removeBook(userId, id, bookId);
+  }
+
+  @Post(':id/books/batch')
+  @ApiOperation({ summary: 'Add multiple books to collection (existing ones skipped)' })
+  async addBooks(
+    @CurrentUser('sub') userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: { bookIds: string[] },
+  ) {
+    return this.collectionService.addBooks(userId, id, dto.bookIds);
+  }
+
+  @Post(':id/books/batch-remove')
+  @ApiOperation({ summary: 'Remove multiple books from collection' })
+  async removeBooks(
+    @CurrentUser('sub') userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: { bookIds: string[] },
+  ) {
+    return this.collectionService.removeBooks(userId, id, dto.bookIds);
+  }
+
+  @Post(':id/books/move')
+  @ApiOperation({ summary: 'Move books from this collection to another collection' })
+  async moveBooks(
+    @CurrentUser('sub') userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: { bookIds: string[]; targetCollectionId: string },
+  ) {
+    return this.collectionService.moveBooks(userId, id, dto.targetCollectionId, dto.bookIds);
+  }
+
+  @Put(':id/books/order')
+  @ApiOperation({ summary: 'Save manual order of books in collection' })
+  async reorderBooks(
+    @CurrentUser('sub') userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: { bookIds: string[] },
+  ) {
+    return this.collectionService.reorderBooks(userId, id, dto.bookIds);
   }
 }

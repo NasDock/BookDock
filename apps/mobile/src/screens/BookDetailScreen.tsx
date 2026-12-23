@@ -8,11 +8,7 @@ import {
   Image,
   ActivityIndicator,
   Alert,
-  Keyboard,
-  KeyboardAvoidingView,
   Modal,
-  Platform,
-  TextInput,
   Linking,
 } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
@@ -23,7 +19,8 @@ import { useThemeStore, useAuthStore } from '../stores';
 import { getTheme, spacing, fontSizes, borderRadius } from '../utils/theme';
 import { useOrientation } from '../hooks/useOrientation';
 import { getCoverImageUrl } from '../services/api';
-import { getApiClient, type Book, type Collection } from '@bookdock/api-client';
+import { AddToCollectionPanel } from '../components/CollectionPicker';
+import { getApiClient, type Book } from '@bookdock/api-client';
 import type { RootStackParamList } from '../navigation/types';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
@@ -76,24 +73,9 @@ export function BookDetailScreen() {
   const favoriteToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [descExpanded, setDescExpanded] = useState(false);
   const [showAllChapters, setShowAllChapters] = useState(false);
-  const [collections, setCollections] = useState<Collection[]>([]);
   const [showCollectionModal, setShowCollectionModal] = useState(false);
-  const [showCreateCollectionModal, setShowCreateCollectionModal] = useState(false);
-  const [createKeyboardVisible, setCreateKeyboardVisible] = useState(false);
-  const [newCollectionName, setNewCollectionName] = useState('');
-  const [addingCollectionId, setAddingCollectionId] = useState<string | null>(null);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const titleRef = useRef<View>(null);
-
-  // 新建书单弹窗:跟踪键盘状态,键盘弹出时点空白只收键盘、不关弹窗
-  useEffect(() => {
-    const showSub = Keyboard.addListener('keyboardDidShow', () => setCreateKeyboardVisible(true));
-    const hideSub = Keyboard.addListener('keyboardDidHide', () => setCreateKeyboardVisible(false));
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
 
   const orientation = useOrientation();
   const isLandscape = orientation.isLandscape;
@@ -188,61 +170,8 @@ export function BookDetailScreen() {
   }, []);
 
   const handleOpenCollectionModal = useCallback(() => {
-    // 先打开弹窗,书单列表后台加载:避免网络失败时点了没反应
     setShowCollectionModal(true);
-    getApiClient().getCollections()
-      .then((res) => {
-        if (res.success && res.data) setCollections(res.data);
-      })
-      .catch(() => {
-        Alert.alert('错误', '获取书单失败');
-      });
   }, []);
-
-  const handleAddToCollection = useCallback(async (collectionId: string) => {
-    setAddingCollectionId(collectionId);
-    try {
-      const api = getApiClient();
-      const res = await api.addBookToCollection(collectionId, book.id);
-      if (res.success) {
-        Alert.alert('成功', '已添加到书单');
-        setShowCollectionModal(false);
-      } else {
-        Alert.alert('提示', res.message || '添加失败');
-      }
-    } catch {
-      Alert.alert('错误', '添加失败');
-    } finally {
-      setAddingCollectionId(null);
-    }
-  }, [book.id]);
-
-  const handleCreateCollection = useCallback(async () => {
-    const name = newCollectionName.trim();
-    if (!name) {
-      Alert.alert('提示', '请输入书单名称');
-      return;
-    }
-    try {
-      const api = getApiClient();
-      const createRes = await api.createCollection({ name });
-      if (createRes.success && createRes.data) {
-        const addRes = await api.addBookToCollection(createRes.data.id, book.id);
-        if (addRes.success) {
-          Alert.alert('成功', '已创建书单并添加书籍');
-          setShowCreateCollectionModal(false);
-          setShowCollectionModal(false);
-          setNewCollectionName('');
-        } else {
-          Alert.alert('提示', addRes.message || '添加失败');
-        }
-      } else {
-        Alert.alert('提示', createRes.message || '创建失败');
-      }
-    } catch {
-      Alert.alert('错误', '操作失败');
-    }
-  }, [newCollectionName, book.id]);
 
   // 封面尺寸
   const coverWidth = isLandscape ? 180 : 160;
@@ -293,9 +222,22 @@ export function BookDetailScreen() {
             {book.title}
           </Text>
         </View>
-        <TouchableOpacity onPress={() => setShowMoreMenu(true)} style={styles.headerButton}>
-          <Ionicons name="ellipsis-vertical" size={22} color={theme.colors.text} />
-        </TouchableOpacity>
+        <View style={styles.headerActions}>
+          <TouchableOpacity
+            onPress={() => setShowCollectionModal(true)}
+            style={styles.headerButton}
+            accessibilityLabel="添加到书单"
+          >
+            <Ionicons name="folder-open-outline" size={22} color={theme.colors.text} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => setShowMoreMenu(true)}
+            style={styles.headerButton}
+            accessibilityLabel="更多"
+          >
+            <Ionicons name="ellipsis-vertical" size={22} color={theme.colors.text} />
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView
@@ -601,112 +543,19 @@ export function BookDetailScreen() {
         <View style={{ height: spacing.xl }} />
       </ScrollView>
 
-      {/* 更多菜单 / 添加到书单 / 新建书单 共用同一个 Modal,切换内部内容:
+      {/* 更多菜单 / 添加到书单 共用同一个 Modal,切换内部内容:
           避免 iOS 上两个原生 Modal 同帧 dismiss/present 互相吞掉 */}
       <Modal
-        visible={showMoreMenu || showCollectionModal || showCreateCollectionModal}
+        visible={showMoreMenu || showCollectionModal}
         transparent
         animationType="slide"
         onRequestClose={() => {
-          // 键盘弹出时先收键盘,不要连弹窗一起关掉(否则无法点创建按钮)
-          if (createKeyboardVisible) Keyboard.dismiss();
-          else if (showCreateCollectionModal) setShowCreateCollectionModal(false);
-          else if (showCollectionModal) setShowCollectionModal(false);
+          if (showCollectionModal) setShowCollectionModal(false);
           else setShowMoreMenu(false);
         }}
       >
-        {showCreateCollectionModal ? (
-          <KeyboardAvoidingView
-            style={styles.modalOverlay}
-            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          >
-            <ScrollView
-              contentContainerStyle={styles.createModalScrollContent}
-              keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="on-drag"
-            >
-              <View style={[styles.modalContent, {
-                backgroundColor: theme.colors.background,
-                maxHeight: undefined,
-              }]}>
-                <View style={styles.modalHeader}>
-                  <Text style={[styles.modalTitle, { color: theme.colors.text }]}>新建书单</Text>
-                  <TouchableOpacity onPress={() => { Keyboard.dismiss(); setShowCreateCollectionModal(false); }}>
-                    <Ionicons name="close" size={24} color={theme.colors.textSecondary} />
-                  </TouchableOpacity>
-                </View>
-                <TextInput
-                  style={[styles.modalInput, {
-                    color: theme.colors.text,
-                    borderColor: theme.colors.border,
-                    backgroundColor: theme.colors.surface,
-                  }]}
-                  placeholder="书单名称"
-                  placeholderTextColor={theme.colors.textSecondary}
-                  value={newCollectionName}
-                  onChangeText={setNewCollectionName}
-                  maxLength={50}
-                />
-                <TouchableOpacity
-                  style={[styles.modalCreateBtn, { backgroundColor: theme.colors.primary }]}
-                  onPress={() => { Keyboard.dismiss(); handleCreateCollection(); }}
-                >
-                  <Text style={styles.modalCreateBtnText}>创建并添加</Text>
-                </TouchableOpacity>
-              </View>
-            </ScrollView>
-          </KeyboardAvoidingView>
-        ) : showCollectionModal ? (
-          <View style={styles.modalOverlay}>
-            <View style={[styles.modalContent, { backgroundColor: theme.colors.background }]}>
-              <View style={styles.modalHeader}>
-                <Text style={[styles.modalTitle, { color: theme.colors.text }]}>添加到书单</Text>
-                <TouchableOpacity onPress={() => setShowCollectionModal(false)}>
-                  <Ionicons name="close" size={24} color={theme.colors.textSecondary} />
-                </TouchableOpacity>
-              </View>
-              <ScrollView showsVerticalScrollIndicator={false} style={styles.modalList}>
-                {collections.length === 0 ? (
-                  <Text style={[styles.modalEmpty, { color: theme.colors.textSecondary }]}>
-                    暂无书单，点击下方创建
-                  </Text>
-                ) : (
-                  collections.map((col) => (
-                    <TouchableOpacity
-                      key={col.id}
-                      style={[styles.modalItem, { borderBottomColor: theme.colors.border }]}
-                      onPress={() => handleAddToCollection(col.id)}
-                      disabled={addingCollectionId === col.id}
-                    >
-                      <View style={styles.modalItemLeft}>
-                        <Ionicons name="folder-open-outline" size={20} color={theme.colors.primary} />
-                        <Text style={[styles.modalItemText, { color: theme.colors.text }]}>
-                          {col.name}
-                        </Text>
-                      </View>
-                      {addingCollectionId === col.id ? (
-                        <ActivityIndicator size="small" color={theme.colors.primary} />
-                      ) : (
-                        <Text style={[styles.modalItemCount, { color: theme.colors.textSecondary }]}>
-                          {col.bookCount ?? 0} 本
-                        </Text>
-                      )}
-                    </TouchableOpacity>
-                  ))
-                )}
-              </ScrollView>
-              <TouchableOpacity
-                style={[styles.modalCreateBtn, { backgroundColor: theme.colors.primary }]}
-                onPress={() => {
-                  setShowCollectionModal(false);
-                  setShowCreateCollectionModal(true);
-                }}
-              >
-                <Ionicons name="add" size={20} color="#fff" />
-                <Text style={styles.modalCreateBtnText}>新建书单</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
+        {showCollectionModal ? (
+          <AddToCollectionPanel book={book} onClose={() => setShowCollectionModal(false)} />
         ) : (
           <TouchableOpacity
             style={styles.moreMenuOverlay}

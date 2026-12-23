@@ -45,7 +45,8 @@ interface LibraryState {
   syncReadingProgress: (bookId: string) => Promise<void>;
 
   // Local file management
-  downloadBook: (book: Book) => Promise<string | null>;
+  /** 下载书籍到本地；失败时抛出带具体原因的 Error（HTTP 状态码 / 网络错误） */
+  downloadBook: (book: Book) => Promise<string>;
   deleteLocalBook: (bookId: string) => Promise<void>;
   getLocalBookPath: (bookId: string) => string | null;
 }
@@ -222,74 +223,104 @@ export const useLibraryStore = create<LibraryState>()(
       },
 
       downloadBook: async (book) => {
-        try {
-          const apiClient = getApiClient();
-          const booksDir = `${FileSystem.documentDirectory}books/`;
+        const apiClient = getApiClient();
+        const booksDir = `${FileSystem.documentDirectory}books/`;
 
-          // Create directory
-          const dirInfo = await FileSystem.getInfoAsync(booksDir);
-          if (!dirInfo.exists) {
-            await FileSystem.makeDirectoryAsync(booksDir, { intermediates: true });
-          }
+        // Create directory
+        const dirInfo = await FileSystem.getInfoAsync(booksDir);
+        if (!dirInfo.exists) {
+          await FileSystem.makeDirectoryAsync(booksDir, { intermediates: true });
+        }
 
-          const localPath = `${booksDir}${book.id}_${book.title}.${book.fileType || book.format || 'epub'}`;
+        // 本地文件名只用书籍 id + 清洗后的扩展名：
+        // 书名可能含有 / # ? % 等字符或超长，直接拼进路径会导致原生层
+        // 解析/写入失败（这也是之前下载经常失败的主因）。这里与鸿蒙端保持一致。
+        const ext =
+          (book.fileType || book.format || 'epub')
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, '') || 'epub';
+        const localPath = `${booksDir}${book.id}.${ext}`;
 
-          // Check if already downloaded
-          const fileInfo = await FileSystem.getInfoAsync(localPath);
-          if (fileInfo.exists) {
-            const localBook: LocalBook = {
-              ...book,
-              localPath,
-              isDownloaded: true,
-              lastSyncedAt: new Date().toISOString(),
-            };
-            get().addLocalBook(localBook);
-            return localPath;
-          }
-
-          // Download from server via API
-          const response = await fetch(
-            `${apiClient.baseURL}/books/${book.id}/download`,
-            {
-              headers: {
-                Authorization: `Bearer ${useAuthStore.getState().token || ''}`,
-              },
-            }
-          );
-
-          if (!response.ok) {
-            throw new Error(`Download failed: ${response.status}`);
-          }
-
-          const blob = await response.blob();
-          const reader = new FileReader();
-          const base64Promise = new Promise<string>((resolve, reject) => {
-            reader.onloadend = () => {
-              const base64 = reader.result as string;
-              resolve(base64.split(',')[1]);
-            };
-            reader.onerror = reject;
-          });
-          reader.readAsDataURL(blob);
-          const base64Data = await base64Promise;
-
-          await FileSystem.writeAsStringAsync(localPath, base64Data, {
-            encoding: FileSystem.EncodingType.Base64,
-          });
-
+        // 已下载且文件有效则直接复用
+        const fileInfo = await FileSystem.getInfoAsync(localPath);
+        if (fileInfo.exists && !fileInfo.isDirectory && fileInfo.size > 0) {
           const localBook: LocalBook = {
             ...book,
             localPath,
             isDownloaded: true,
             lastSyncedAt: new Date().toISOString(),
           };
-
           get().addLocalBook(localBook);
           return localPath;
-        } catch (error) {
-          console.error('Failed to download book:', error);
-          return null;
         }
+        // 清理上次失败残留的空文件/半截文件
+        if (fileInfo.exists) {
+          await FileSystem.deleteAsync(localPath, { idempotent: true });
+        }
+
+        // 交给原生下载器流式写入文件：避免 fetch blob + FileReader + base64
+        // 在 RN 里把整本书读进内存（大书容易失败/OOM），同时能拿到 HTTP 状态码。
+        const token = useAuthStore.getState().token || '';
+        const url = `${apiClient.baseURL}/books/${book.id}/download`;
+
+        let result: FileSystem.FileSystemDownloadResult;
+        try {
+          result = await FileSystem.downloadAsync(url, localPath, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+          });
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          console.error('Failed to download book:', error);
+          throw new Error(`网络请求失败：${reason}`);
+        }
+
+        if (result.status !== 200) {
+          // downloadAsync 会把非 2xx 的响应体也写进本地文件，先读出服务端
+          // 返回的错误信息（如 404 的具体缺失路径），再清理文件。
+          let serverMessage = '';
+          try {
+            const raw = await FileSystem.readAsStringAsync(localPath);
+            try {
+              const parsed = JSON.parse(raw);
+              if (parsed && typeof parsed.message === 'string') {
+                serverMessage = parsed.message;
+              }
+            } catch {
+              serverMessage = raw.trim().slice(0, 200);
+            }
+          } catch {
+            // 忽略读取错误体失败
+          }
+          await FileSystem.deleteAsync(localPath, { idempotent: true }).catch(() => {});
+          const hint =
+            result.status === 401 || result.status === 403
+              ? '登录状态已失效，请重新登录'
+              : result.status === 404
+                ? '服务器上找不到该书籍文件'
+                : '服务器返回异常';
+          console.error('Failed to download book: HTTP', result.status, serverMessage);
+          throw new Error(
+            serverMessage
+              ? `HTTP ${result.status}：${serverMessage}`
+              : `HTTP ${result.status}，${hint}`,
+          );
+        }
+
+        const downloadedInfo = await FileSystem.getInfoAsync(localPath);
+        if (!downloadedInfo.exists || downloadedInfo.isDirectory || downloadedInfo.size <= 0) {
+          await FileSystem.deleteAsync(localPath, { idempotent: true }).catch(() => {});
+          throw new Error('下载的文件为空');
+        }
+
+        const localBook: LocalBook = {
+          ...book,
+          localPath,
+          isDownloaded: true,
+          lastSyncedAt: new Date().toISOString(),
+        };
+
+        get().addLocalBook(localBook);
+        return localPath;
       },
 
       deleteLocalBook: async (bookId) => {

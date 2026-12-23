@@ -30,6 +30,20 @@ export class RegisterDto {
   confirmPassword: string;
 }
 
+export class ChangePasswordDto {
+    @ApiProperty({ example: 'oldPassword123' })
+    @IsString()
+    @MinLength(1)
+    @MaxLength(128)
+    currentPassword: string;
+
+    @ApiProperty({ example: 'newPassword123', minLength: 6 })
+    @IsString()
+    @MinLength(6)
+    @MaxLength(128)
+    newPassword: string;
+}
+
 export class LoginDto {
   @ApiProperty({ example: 'johndoe' })
   @IsString()

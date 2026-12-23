@@ -132,9 +132,16 @@ export struct SettingsScreen {
   @State private ttsLoadingVoices: boolean = false;
   @State private appVersion: string = '-';
 
-  // 阅读设置 / 语音朗读设置全屏面板
+  // 阅读设置 / 语音朗读设置 / 修改密码全屏面板
   @State private showReaderSettings: boolean = false;
   @State private showTtsSettings: boolean = false;
+  @State private showPasswordPanel: boolean = false;
+  @State private currentPassword: string = '';
+  @State private newPassword: string = '';
+  @State private confirmPassword: string = '';
+  @State private showPassword: boolean = false;
+  @State private passwordError: string = '';
+  @State private passwordSubmitting: boolean = false;
 
   // ─── 主题(@State 镜像)──────────────────────────────────────────
   @State private themeBg: string = '#FFFFFF';
@@ -234,6 +241,66 @@ export struct SettingsScreen {
       await PreferencesStore.writeObject<TtsLocalPrefs>(PrefKey.TTS_PREFS, prefs);
     } catch {
       // 持久化失败不影响页面状态
+    }
+  }
+
+  // ─── 修改密码面板 ───────────────────────────────────────────────
+
+  private openPasswordPanel(): void {
+    this.currentPassword = '';
+    this.newPassword = '';
+    this.confirmPassword = '';
+    this.showPassword = false;
+    this.passwordError = '';
+    this.showPasswordPanel = true;
+  }
+
+  private closePasswordPanel(): void {
+    if (this.passwordSubmitting) {
+      return;
+    }
+    this.showPasswordPanel = false;
+  }
+
+  private async handleChangePassword(): Promise<void> {
+    if (this.passwordSubmitting) {
+      return;
+    }
+    this.passwordError = '';
+    if (this.currentPassword.length === 0) {
+      this.passwordError = '请输入当前密码';
+      return;
+    }
+    if (this.newPassword.length < 6) {
+      this.passwordError = '新密码长度至少为 6 位';
+      return;
+    }
+    if (this.newPassword === this.currentPassword) {
+      this.passwordError = '新密码不能与当前密码相同';
+      return;
+    }
+    if (this.newPassword !== this.confirmPassword) {
+      this.passwordError = '两次输入的新密码不一致';
+      return;
+    }
+
+    this.passwordSubmitting = true;
+    try {
+      const res = await getApiClient().changePassword(this.currentPassword, this.newPassword);
+      if (res.success) {
+        this.showPasswordPanel = false;
+        this.currentPassword = '';
+        this.newPassword = '';
+        this.confirmPassword = '';
+        promptAction.showToast({ message: '密码修改成功，下次登录请使用新密码', duration: 2000 });
+      } else {
+        this.passwordError = res.message ?? res.error ?? '修改失败，请稍后重试';
+      }
+    } catch (e) {
+      const msg: string = e instanceof Error ? e.message : '修改失败，请稍后重试';
+      this.passwordError = msg;
+    } finally {
+      this.passwordSubmitting = false;
     }
   }
 
@@ -703,7 +770,7 @@ export struct SettingsScreen {
               value: '',
               showChevron: true,
               onTap: (): void => {
-                // mobile 端同样为空实现,对齐保留
+                this.openPasswordPanel();
               }
             })
             this.RowDivider()
@@ -877,6 +944,11 @@ export struct SettingsScreen {
       // ─── 语音朗读设置面板 ─────────────────────────────────────────
       if (this.showTtsSettings) {
         this.TTSSettingsPanel()
+      }
+
+      // ─── 修改密码面板 ─────────────────────────────────────────────
+      if (this.showPasswordPanel) {
+        this.ChangePasswordPanel()
       }
     }
     .width('100%')
@@ -1311,6 +1383,138 @@ export struct SettingsScreen {
           .backgroundColor(this.themeSurface)
           .borderRadius(borderRadius.lg)
           .margin({ bottom: spacing.md })
+        }
+        .width('100%')
+        .padding(spacing.md)
+        .padding({ bottom: spacing.xl })
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.themeBg)
+  }
+
+  // ─── 修改密码面板 ────────────────────────────────────────────────
+  @Builder
+  ChangePasswordPanel() {
+    Column() {
+      this.PanelHeader({
+        title: '修改密码',
+        onBack: (): void => {
+          this.closePasswordPanel();
+        }
+      })
+
+      Scroll() {
+        Column({ space: spacing.md }) {
+          Text('修改密码后，下次登录请使用新密码。新密码长度至少为 6 位。')
+            .fontSize(fontSizes.sm)
+            .fontColor(this.themeTextSec)
+            .width('100%')
+            .lineHeight(20)
+
+          Column() {
+            Text('当前密码')
+              .fontSize(fontSizes.sm)
+              .fontColor(this.themeTextSec)
+              .width('100%')
+              .margin({ bottom: spacing.xs })
+            TextInput({ placeholder: '请输入当前密码', text: this.currentPassword })
+              .type(this.showPassword ? InputType.Normal : InputType.Password)
+              .placeholderColor(this.themeTextSec)
+              .fontColor(this.themeText)
+              .backgroundColor(this.themeBg)
+              .border({ width: 1, color: this.themeBorder })
+              .borderRadius(borderRadius.md)
+              .height(48)
+              .width('100%')
+              .enabled(!this.passwordSubmitting)
+              .onChange((v: string): void => {
+                this.currentPassword = v;
+                this.passwordError = '';
+              })
+
+            Text('新密码')
+              .fontSize(fontSizes.sm)
+              .fontColor(this.themeTextSec)
+              .width('100%')
+              .margin({ top: spacing.md, bottom: spacing.xs })
+            TextInput({ placeholder: '请输入新密码（至少 6 位）', text: this.newPassword })
+              .type(this.showPassword ? InputType.Normal : InputType.Password)
+              .placeholderColor(this.themeTextSec)
+              .fontColor(this.themeText)
+              .backgroundColor(this.themeBg)
+              .border({ width: 1, color: this.themeBorder })
+              .borderRadius(borderRadius.md)
+              .height(48)
+              .width('100%')
+              .enabled(!this.passwordSubmitting)
+              .onChange((v: string): void => {
+                this.newPassword = v;
+                this.passwordError = '';
+              })
+
+            Text('确认新密码')
+              .fontSize(fontSizes.sm)
+              .fontColor(this.themeTextSec)
+              .width('100%')
+              .margin({ top: spacing.md, bottom: spacing.xs })
+            TextInput({ placeholder: '请再次输入新密码', text: this.confirmPassword })
+              .type(this.showPassword ? InputType.Normal : InputType.Password)
+              .placeholderColor(this.themeTextSec)
+              .fontColor(this.themeText)
+              .backgroundColor(this.themeBg)
+              .border({ width: 1, color: this.themeBorder })
+              .borderRadius(borderRadius.md)
+              .height(48)
+              .width('100%')
+              .enabled(!this.passwordSubmitting)
+              .onChange((v: string): void => {
+                this.confirmPassword = v;
+                this.passwordError = '';
+              })
+
+            Row() {
+              Text(this.showPassword ? '隐藏密码' : '显示密码')
+                .fontSize(fontSizes.sm)
+                .fontColor(this.themePrimary)
+                .onClick((): void => {
+                  this.showPassword = !this.showPassword;
+                })
+            }
+            .width('100%')
+            .margin({ top: spacing.sm })
+            .justifyContent(FlexAlign.End)
+
+            if (this.passwordError.length > 0) {
+              Text(this.passwordError)
+                .fontSize(fontSizes.sm)
+                .fontColor(this.themeError)
+                .width('100%')
+                .margin({ top: spacing.sm })
+            }
+
+            Button(this.passwordSubmitting ? '修改中...' : '修改密码')
+              .width('100%')
+              .height(48)
+              .fontSize(fontSizes.md)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(Color.White)
+              .backgroundColor(this.themePrimary)
+              .borderRadius(borderRadius.lg)
+              .enabled(!this.passwordSubmitting)
+              .margin({ top: spacing.lg })
+              .onClick((): void => {
+                void this.handleChangePassword();
+              })
+          }
+          .width('100%')
+          .padding(spacing.md)
+          .backgroundColor(this.themeSurface)
+          .borderRadius(borderRadius.lg)
         }
         .width('100%')
         .padding(spacing.md)

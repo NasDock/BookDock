@@ -25,8 +25,10 @@ export type RootStackParamList = {
   ReaderSettings: undefined;
   TTSSettings: undefined;
   ApiTokens: undefined;
+  ChangePassword: undefined;
   AdminUsers: undefined;
   CollectionDetail: { collectionId: string };
+  CollectionAddBooks: { collectionId: string; collectionName?: string };
   Notes: { bookId?: string; author?: string };
   Stats: undefined;
 };

@@ -64,12 +64,31 @@ export interface Collection {
   description?: string;
   coverUrl?: string;
   bookCount: number;
+  /** 书单内书籍 ID 列表（列表接口返回，用于标识某本书是否已加入） */
+  bookIds?: string[];
   createdAt: string;
   updatedAt: string;
 }
 
+export interface CollectionBook extends Book {
+  /** 加入书单的时间 */
+  addedAt?: string;
+  /** 手动排序序号（越小越靠前） */
+  sortOrder?: number;
+}
+
 export interface CollectionDetail extends Collection {
-  books: Book[];
+  books: CollectionBook[];
+}
+
+export interface CollectionBatchResult {
+  message?: string;
+  added?: number;
+  skipped?: number;
+  removed?: number;
+  moved?: number;
+  skippedInTarget?: number;
+  total?: number;
 }
 
 export interface User {
@@ -347,6 +366,17 @@ class ApiClient {
     return data;
   }
 
+  async changePassword(
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<ApiResponse<{ message: string }>> {
+    const { data } = await this.client.put('/auth/password', {
+      currentPassword,
+      newPassword,
+    });
+    return data;
+  }
+
   // Book endpoints
   async getBooks(params?: { page?: number; limit?: number; search?: string }): Promise<ApiResponse<{ books: Book[]; total: number; page: number; limit: number; totalPages: number }>> {
     const { data } = await this.client.get('/books', { params });
@@ -608,6 +638,37 @@ class ApiClient {
 
   async removeBookFromCollection(collectionId: string, bookId: string): Promise<ApiResponse<void>> {
     const { data } = await this.client.delete(`/collections/${collectionId}/books/${bookId}`);
+    return data;
+  }
+
+  /** 批量添加书籍到书单（已存在的自动跳过） */
+  async addBooksToCollection(collectionId: string, bookIds: string[]): Promise<ApiResponse<CollectionBatchResult>> {
+    const { data } = await this.client.post(`/collections/${collectionId}/books/batch`, { bookIds });
+    return data;
+  }
+
+  /** 批量从书单移出书籍 */
+  async removeBooksFromCollection(collectionId: string, bookIds: string[]): Promise<ApiResponse<CollectionBatchResult>> {
+    const { data } = await this.client.post(`/collections/${collectionId}/books/batch-remove`, { bookIds });
+    return data;
+  }
+
+  /** 将书籍从当前书单移动到另一个书单 */
+  async moveBooksFromCollection(
+    collectionId: string,
+    targetCollectionId: string,
+    bookIds: string[],
+  ): Promise<ApiResponse<CollectionBatchResult>> {
+    const { data } = await this.client.post(`/collections/${collectionId}/books/move`, {
+      bookIds,
+      targetCollectionId,
+    });
+    return data;
+  }
+
+  /** 保存书单内书籍的手动顺序 */
+  async reorderCollectionBooks(collectionId: string, bookIds: string[]): Promise<ApiResponse<CollectionBatchResult>> {
+    const { data } = await this.client.put(`/collections/${collectionId}/books/order`, { bookIds });
     return data;
   }
 

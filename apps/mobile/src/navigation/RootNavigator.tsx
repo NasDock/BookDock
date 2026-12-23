@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { LoginScreen } from "../screens/LoginScreen";
 import { ApiTokensScreen } from "../screens/ApiTokensScreen";
+import { ChangePasswordScreen } from "../screens/ChangePasswordScreen";
 import { MemberBenefitsScreen } from "../screens/MemberBenefitsScreen";
 import { MemberDetailScreen } from "../screens/MemberDetailScreen";
 import { MemberLoginScreen } from "../screens/MemberLoginScreen";
@@ -15,6 +16,7 @@ import { TTSSettingsScreen } from "../screens/TTSSettingsScreen";
 import { TTSScreen } from "../screens/TTSScreen";
 import { AdminUsersScreen } from "../screens/AdminUsersScreen";
 import { CollectionDetailScreen } from "../screens/CollectionDetailScreen";
+import { CollectionAddBooksScreen } from "../screens/CollectionAddBooksScreen";
 import { BookDetailScreen } from "../screens/BookDetailScreen";
 import { AuthorDetailScreen } from "../screens/AuthorDetailScreen";
 import { NotesScreen } from "../screens/NotesScreen";
@@ -165,6 +167,14 @@ export function RootNavigator() {
               }}
             />
             <Stack.Screen
+              name="ChangePassword"
+              component={ChangePasswordScreen}
+              options={{
+                title: "修改密码",
+                headerBackTitle: "返回",
+              }}
+            />
+            <Stack.Screen
               name="AdminUsers"
               component={AdminUsersScreen}
               options={{ headerShown: false }}
@@ -177,6 +187,11 @@ export function RootNavigator() {
             <Stack.Screen
               name="CollectionDetail"
               component={CollectionDetailScreen}
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="CollectionAddBooks"
+              component={CollectionAddBooksScreen}
               options={{ headerShown: false }}
             />
             <Stack.Screen

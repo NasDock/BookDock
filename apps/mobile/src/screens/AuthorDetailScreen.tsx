@@ -15,6 +15,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useThemeStore } from '../stores';
 import { getTheme, spacing, fontSizes, borderRadius } from '../utils/theme';
 import { getCoverImageUrl } from '../services/api';
+import { AddToCollectionSheet } from '../components/CollectionPicker';
 import { getApiClient, type Book, type Author } from '@bookdock/api-client';
 import type { RootStackParamList } from '../navigation/types';
 
@@ -49,6 +50,7 @@ export function AuthorDetailScreen() {
   const [author, setAuthor] = useState<Author>(initialAuthor);
   const [books, setBooks] = useState<Book[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [collectionBook, setCollectionBook] = useState<Book | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -181,6 +183,16 @@ export function AuthorDetailScreen() {
       overflow: 'hidden',
       backgroundColor: theme.colors.surface,
     },
+    collectionButton: {
+      position: 'absolute',
+      top: spacing.xs,
+      left: spacing.xs,
+      backgroundColor: 'rgba(0,0,0,0.4)',
+      borderRadius: borderRadius.full,
+      padding: 5,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
     bookCoverImage: {
       width: '100%',
       height: '100%',
@@ -262,6 +274,7 @@ export function AuthorDetailScreen() {
                 key={book.id}
                 style={styles.bookCard}
                 onPress={() => handleBookPress(book)}
+                onLongPress={() => setCollectionBook(book)}
                 activeOpacity={0.8}
               >
                 <View style={styles.bookCover}>
@@ -281,6 +294,14 @@ export function AuthorDetailScreen() {
                       </Text>
                     </LinearGradient>
                   )}
+                  <TouchableOpacity
+                    style={styles.collectionButton}
+                    onPress={() => setCollectionBook(book)}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                    accessibilityLabel="添加到书单"
+                  >
+                    <Ionicons name="folder-open-outline" size={14} color="#fff" />
+                  </TouchableOpacity>
                 </View>
                 <Text style={styles.bookTitle} numberOfLines={1}>
                   {book.title}
@@ -292,6 +313,12 @@ export function AuthorDetailScreen() {
 
         <View style={{ height: spacing.xl }} />
       </ScrollView>
+
+      <AddToCollectionSheet
+        visible={!!collectionBook}
+        book={collectionBook}
+        onClose={() => setCollectionBook(null)}
+      />
     </View>
   );
 }

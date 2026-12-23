@@ -13,6 +13,7 @@ import {
   AuthorsQuery,
   AuthLoginPayload,
   AuthRegisterPayload,
+  ChangePasswordPayload,
   Book,
   BookLastReadPayload,
   BookLastReadRecord,
@@ -273,6 +274,11 @@ export class ApiClient {
 
   async getCurrentUser(): Promise<ApiResponse<User>> {
     return this.request<User>(http.RequestMethod.GET, '/auth/me');
+  }
+
+  async changePassword(currentPassword: string, newPassword: string): Promise<ApiResponse<SyncResultResponse>> {
+    const payload: ChangePasswordPayload = { currentPassword, newPassword };
+    return this.request<SyncResultResponse>(http.RequestMethod.PUT, '/auth/password', payload);
   }
 
   // ─── Books ─────────────────────────────────────────────────────────

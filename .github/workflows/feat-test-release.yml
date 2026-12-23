@@ -17,6 +17,7 @@ jobs:
         include:
           # macOS arm64 / x64 合并到同一个 macOS runner 顺序构建：
           # 避免同时申请两个 macOS runner，遇 GitHub 托管 runner 容量不足时排队失败。
+          # HarmonyOS HAP 也在该 macOS job 内顺序构建，不单独申请 macOS runner。
           - os: macos-latest
             platform: mac
             files: |
@@ -35,6 +36,11 @@ jobs:
               apps/desktop/src-tauri/target/release/bundle/deb/*.deb
             exts: AppImage deb
     runs-on: ${{ matrix.os }}
+    env:
+      # 公共工具链镜像：DevEco Studio 内置 hvigor/ohpm + SDK（官方 Command Line Tools 需登录下载，CI 无法自动获取）
+      HARMONY_TOOLCHAIN_REPO: monster-echo/harmonyos-cli
+      HARMONY_TOOLCHAIN_VERSION: "26.0.0.105-4"
+      HARMONY_TOOLCHAIN_SHA256: "30b451da7bc6fce88f5ebeeaf8cb9cce9c36ec594ea3f238b2c7497b499b68fc"
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -132,6 +138,156 @@ jobs:
             find apps/desktop/src-tauri/target -path '*/release/bundle/*' -name "*.$ext" -exec cp {} release-upload/ \; 2>/dev/null || true
           done
           aws s3 sync release-upload/ "s3://${MINIO_BUCKET}/bookdock/releases/${{ steps.version.outputs.version }}/" --endpoint-url "${MINIO_ENDPOINT}"
+
+      # ===== HarmonyOS HAP（仅在 macOS 腿顺序构建）=====
+      # 与桌面端合并到同一个 macOS job：GitHub 托管 macOS runner 容量紧张时，
+      # 额外申请第二个 macOS job 会排队超过 15 分钟被取消，还会连带桌面 mac 构建失败。
+      - name: Setup Node.js for HarmonyOS
+        if: matrix.platform == 'mac'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Setup Java for HarmonyOS signing
+        if: matrix.platform == 'mac'
+        uses: actions/setup-java@v6
+        with:
+          distribution: "zulu"
+          java-version: "21"
+
+      - name: Restore HarmonyOS toolchain cache
+        if: matrix.platform == 'mac'
+        id: toolchain-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/harmony-cli
+          key: harmony-cli-${{ env.HARMONY_TOOLCHAIN_VERSION }}
+
+      - name: Download & unpack HarmonyOS toolchain
+        if: matrix.platform == 'mac' && steps.toolchain-cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/tc"
+          gh release download "toolchain-${HARMONY_TOOLCHAIN_VERSION}" \
+            --repo "${HARMONY_TOOLCHAIN_REPO}" \
+            --pattern 'harmony-cli-mac-*.tar.gz.part-*' \
+            --dir "$RUNNER_TEMP/tc"
+          cat "$RUNNER_TEMP"/tc/harmony-cli-mac-*.tar.gz.part-* > "$RUNNER_TEMP/tc/toolchain.tar.gz"
+          echo "${HARMONY_TOOLCHAIN_SHA256}  $RUNNER_TEMP/tc/toolchain.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/tc/toolchain.tar.gz" -C "$HOME"
+          test -f "$HOME/harmony-cli/sdk/default/sdk-pkg.json"
+          test -d "$HOME/harmony-cli/tools/hvigor"
+
+      - name: Build HarmonyOS HAP (unsigned)
+        if: matrix.platform == 'mac'
+        run: |
+          set -euo pipefail
+          CLI="$HOME/harmony-cli"
+          cd apps/hm
+          # 工程内的 signingConfigs 指向作者本机绝对路径，CI 无法直接使用：
+          # 先移除签名配置构建未签名 HAP，后续步骤再按 Secrets 显式签名
+          node -e '
+            const fs = require("fs");
+            const p = "build-profile.json5";
+            const cfg = JSON.parse(fs.readFileSync(p, "utf8").replace(/,\s*([}\]])/g, "$1"));
+            cfg.app.signingConfigs = [];
+            for (const product of cfg.app.products) delete product.signingConfig;
+            fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + "\n");
+          '
+          # 工程无三方 ohpm 依赖；将 hvigor 插件挂到工程 node_modules 供 hvigorfile.ts 解析
+          mkdir -p node_modules/@ohos
+          ln -sfn "$CLI/tools/hvigor/hvigor" node_modules/@ohos/hvigor
+          ln -sfn "$CLI/tools/hvigor/hvigor-ohos-plugin" node_modules/@ohos/hvigor-ohos-plugin
+          export NODE_PATH="$PWD/node_modules"
+          export DEVECO_SDK_HOME="$CLI/sdk"
+          HVIGOR="$CLI/tools/hvigor/hvigor/bin/hvigor.js"
+          node "$HVIGOR" clean --no-daemon
+          node "$HVIGOR" assembleHap --mode module -p module=entry@default -p product=default -p buildMode=release --no-daemon
+          test -f entry/build/default/outputs/default/entry-default-unsigned.hap
+
+      - name: Prepare HarmonyOS HAP
+        if: matrix.platform == 'mac'
+        id: prepare_hap
+        env:
+          HARMONY_SIGNING_P12: ${{ secrets.HARMONY_SIGNING_P12 }}
+          HARMONY_SIGNING_CER: ${{ secrets.HARMONY_SIGNING_CER }}
+          HARMONY_SIGNING_P7B: ${{ secrets.HARMONY_SIGNING_P7B }}
+          HARMONY_KEY_ALIAS: ${{ secrets.HARMONY_KEY_ALIAS }}
+          HARMONY_KEY_PASSWORD: ${{ secrets.HARMONY_KEY_PASSWORD }}
+          HARMONY_STORE_PASSWORD: ${{ secrets.HARMONY_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -e 'const fs=require("fs");process.stdout.write(JSON.parse(fs.readFileSync("apps/hm/AppScope/app.json5","utf8")).app.versionName)')
+          COMPATIBLE_VERSION=$(node -e '
+            const fs = require("fs");
+            const cfg = JSON.parse(fs.readFileSync("apps/hm/build-profile.json5", "utf8").replace(/,\s*([}\]])/g, "$1"));
+            const product = cfg.app.products.find((p) => p.name === "default") || cfg.app.products[0];
+            const value = String(product.compatibleSdkVersion || "");
+            const m = value.match(/\((\d+)\)/) || value.match(/^(\d+)$/);
+            if (!m) { console.error("无法解析 compatibleSdkVersion: " + value); process.exit(1); }
+            process.stdout.write(m[1]);
+          ')
+          OUT_DIR="apps/hm/entry/build/default/outputs/default"
+          UNSIGNED="$OUT_DIR/entry-default-unsigned.hap"
+          if [ -n "${HARMONY_SIGNING_P12}" ] && [ -n "${HARMONY_SIGNING_CER}" ] && [ -n "${HARMONY_SIGNING_P7B}" ] && [ -n "${HARMONY_KEY_ALIAS}" ] && [ -n "${HARMONY_KEY_PASSWORD}" ] && [ -n "${HARMONY_STORE_PASSWORD}" ]; then
+            printf '%s' "$HARMONY_SIGNING_P12" | base64 --decode > "$RUNNER_TEMP/harmony.p12"
+            printf '%s' "$HARMONY_SIGNING_CER" | base64 --decode > "$RUNNER_TEMP/harmony.cer"
+            printf '%s' "$HARMONY_SIGNING_P7B" | base64 --decode > "$RUNNER_TEMP/harmony.p7b"
+            OUT_NAME="BookDock-${VERSION}-harmony.hap"
+            java -jar "$HOME/harmony-cli/sdk/default/openharmony/toolchains/lib/hap-sign-tool.jar" sign-app \
+              -mode localSign \
+              -keyAlias "$HARMONY_KEY_ALIAS" \
+              -keyPwd "$HARMONY_KEY_PASSWORD" \
+              -appCertFile "$RUNNER_TEMP/harmony.cer" \
+              -profileFile "$RUNNER_TEMP/harmony.p7b" \
+              -inFile "$UNSIGNED" \
+              -signAlg SHA256withECDSA \
+              -keystoreFile "$RUNNER_TEMP/harmony.p12" \
+              -keystorePwd "$HARMONY_STORE_PASSWORD" \
+              -outFile "$OUT_DIR/$OUT_NAME" \
+              -compatibleVersion "$COMPATIBLE_VERSION" \
+              -signCode 1
+            rm -f "$RUNNER_TEMP/harmony.p12" "$RUNNER_TEMP/harmony.cer" "$RUNNER_TEMP/harmony.p7b"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            OUT_NAME="BookDock-${VERSION}-harmony-unsigned.hap"
+            mv "$UNSIGNED" "$OUT_DIR/$OUT_NAME"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::未配置 HarmonyOS 签名 Secrets（HARMONY_SIGNING_P12 / HARMONY_SIGNING_CER / HARMONY_SIGNING_P7B / HARMONY_KEY_ALIAS / HARMONY_KEY_PASSWORD / HARMONY_STORE_PASSWORD），本次仅上传未签名 HAP，无法直接安装。"
+          fi
+          test -s "$OUT_DIR/$OUT_NAME"
+          echo "hap_path=$OUT_DIR/$OUT_NAME" >> "$GITHUB_OUTPUT"
+          echo "hap_name=$OUT_NAME" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Release Assets (HarmonyOS Draft)
+        if: matrix.platform == 'mac'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: test-build
+          name: Test Build (feat/test)
+          draft: true
+          files: |
+            ${{ steps.prepare_hap.outputs.hap_path }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload HAP to Minio
+        if: matrix.platform == 'mac'
+        shell: bash
+        env:
+          MINIO_ENDPOINT: ${{ secrets.MINIO_ENDPOINT }}
+          MINIO_BUCKET: ${{ secrets.MINIO_BUCKET }}
+          MINIO_ACCESS: ${{ secrets.MINIO_ACCESS }}
+          MINIO_SECRET: ${{ secrets.MINIO_SECRET }}
+          MINIO_REGION: ${{ secrets.MINIO_REGION || 'us-east-1' }}
+        run: |
+          export AWS_ACCESS_KEY_ID="${MINIO_ACCESS}"
+          export AWS_SECRET_ACCESS_KEY="${MINIO_SECRET}"
+          export AWS_DEFAULT_REGION="${MINIO_REGION}"
+          aws s3 cp "${{ steps.prepare_hap.outputs.hap_path }}" "s3://${MINIO_BUCKET}/bookdock/releases/${{ steps.prepare_hap.outputs.version }}/${{ steps.prepare_hap.outputs.hap_name }}" --endpoint-url "${MINIO_ENDPOINT}"
 
   build-android:
     name: Build Android

@@ -5,6 +5,7 @@ import {
     HttpCode,
     HttpStatus,
     Post,
+    Put,
     Req,
     UseGuards,
 } from '@nestjs/common';
@@ -13,7 +14,7 @@ import { Request } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { AuthService } from './auth.service';
-import { AuthResponseDto, LoginDto, RefreshTokenDto, RegisterDto, UserInfoDto, SendSmsCodeDto, LoginWithPhoneDto, RegisterWithPhoneDto, SmsCodeResponseDto } from './dto/auth.dto';
+import { AuthResponseDto, ChangePasswordDto, LoginDto, RefreshTokenDto, RegisterDto, UserInfoDto, SendSmsCodeDto, LoginWithPhoneDto, RegisterWithPhoneDto, SmsCodeResponseDto } from './dto/auth.dto';
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -69,6 +70,17 @@ export class AuthController {
   @ApiResponse({ status: 200, type: UserInfoDto })
   async getCurrentUser(@CurrentUser('sub') userId: string) {
     return this.authService.getCurrentUser(userId);
+  }
+
+  @Put('password')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Change password for current authenticated user' })
+  async changePassword(
+    @CurrentUser('sub') userId: string,
+    @Body() dto: ChangePasswordDto,
+  ) {
+    return this.authService.changePassword(userId, dto);
   }
 
   // ─── Phone + SMS Auth ───────────────────────────────────────────────────────

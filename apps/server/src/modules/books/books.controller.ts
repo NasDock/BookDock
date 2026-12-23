@@ -3,6 +3,7 @@ import {
     Controller,
     Delete,
     Get,
+    Logger,
     MaxFileSizeValidator,
     Param,
     ParseFilePipe,
@@ -37,6 +38,7 @@ import {
 @ApiTags('Books')
 @Controller('books')
 export class BooksController {
+  private readonly logger = new Logger(BooksController.name);
   constructor(private readonly booksService: BooksService) {}
 
   @Post()
@@ -186,7 +188,22 @@ export class BooksController {
       'Content-Type': contentType,
       'Content-Disposition': `${isInline ? 'inline' : 'attachment'}; filename="${encoded}"; filename*=UTF-8''${encoded}`,
     });
-    res.sendFile(path, { root: '/' });
+    res.sendFile(path, { root: '/' }, (err) => {
+      // 检查后文件被移走 / 无读权限等发送阶段错误，显式返回 4xx，
+      // 避免落入全局过滤器变成 500。
+      if (!err) return;
+      this.logger.warn(`[download] sendFile failed for ${id}: ${err.message}`);
+      if (res.headersSent) return;
+      const code = (err as NodeJS.ErrnoException).code;
+      const status = code === 'ENOENT' ? 404 : code === 'EACCES' ? 403 : 500;
+      res.status(status).json({
+        success: false,
+        statusCode: status,
+        error: status === 404 ? 'Not Found' : status === 403 ? 'Forbidden' : 'Internal Server Error',
+        message: status === 404 ? '书籍文件不存在（请检查 NAS 挂载或重新同步书库）' : err.message,
+        timestamp: new Date().toISOString(),
+      });
+    });
   }
 
   @Post(':id/tags')

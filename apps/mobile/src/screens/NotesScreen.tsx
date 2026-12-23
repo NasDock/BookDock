@@ -18,6 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useThemeStore } from '../stores';
 import { getTheme, spacing, fontSizes, borderRadius } from '../utils/theme';
 import { getApiClient, type Note } from '@bookdock/api-client';
+import { NoteDetailModal } from '../components/NoteDetailModal';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type NotesRouteProp = RouteProp<RootStackParamList, 'Notes'>;
@@ -32,6 +33,7 @@ export function NotesScreen() {
   const styles = useMemo(() => createStyles(theme), [theme]);
 
   const [notes, setNotes] = useState<Note[]>([]);
+  const [selectedNote, setSelectedNote] = useState<Note | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [searchAuthor, setSearchAuthor] = useState('');
@@ -114,8 +116,10 @@ export function NotesScreen() {
   );
 
   const renderNoteItem = (note: Note) => (
-    <View
+    <TouchableOpacity
       key={note.id}
+      activeOpacity={0.8}
+      onPress={() => setSelectedNote(note)}
       style={[styles.noteCard, { backgroundColor: theme.colors.surface }]}
     >
       {/* 书名和作者 */}
@@ -160,7 +164,10 @@ export function NotesScreen() {
           })}
         </Text>
         <TouchableOpacity
-          onPress={() => handleDeleteNote(note.id)}
+          onPress={(e) => {
+            e.stopPropagation();
+            handleDeleteNote(note.id);
+          }}
           disabled={deletingId === note.id}
           style={styles.deleteButton}
         >
@@ -171,7 +178,7 @@ export function NotesScreen() {
           )}
         </TouchableOpacity>
       </View>
-    </View>
+    </TouchableOpacity>
   );
 
   return (
@@ -243,6 +250,11 @@ export function NotesScreen() {
           </View>
         </View>
       </Modal>
+
+      <NoteDetailModal
+        note={selectedNote}
+        onClose={() => setSelectedNote(null)}
+      />
     </View>
   );
 }

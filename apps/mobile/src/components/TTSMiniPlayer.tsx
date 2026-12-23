@@ -4,6 +4,7 @@
  */
 
 import { getApiClient } from '@bookdock/api-client';
+import { DEFAULT_TTS_VOICE_ID } from '@bookdock/tts';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -76,7 +77,7 @@ export function TTSMiniPlayer({ topRouteName }: TTSMiniPlayerProps) {
     if (!book) return;
     const chapterIndex = s.chapterIndex ?? 0;
     const provider = s.selectedProvider || 'edge';
-    const voice = s.selectedVoice?.id || '';
+    const voice = s.selectedVoice?.id || DEFAULT_TTS_VOICE_ID;
     try {
       const apiClient = getApiClient();
       await Promise.all([
@@ -120,7 +121,7 @@ export function TTSMiniPlayer({ topRouteName }: TTSMiniPlayerProps) {
       if (nextIdx < paragraphs.length) {
         s.setCurrentParagraph(nextIdx);
         const provider = s.selectedProvider || 'edge';
-        const voiceId = s.selectedVoice?.id || '';
+        const voiceId = s.selectedVoice?.id || DEFAULT_TTS_VOICE_ID;
         if (paragraphs[nextIdx]) {
           try {
             s.setState('loading');
@@ -175,7 +176,7 @@ export function TTSMiniPlayer({ topRouteName }: TTSMiniPlayerProps) {
     const paragraphs = ttsStore.paragraphs;
     const book = ttsStore.currentBook;
     const provider = ttsStore.selectedProvider || 'edge';
-    const voiceId = ttsStore.selectedVoice?.id || '';
+    const voiceId = ttsStore.selectedVoice?.id || DEFAULT_TTS_VOICE_ID;
     if (paragraphs[prevIdx] && book) {
       try {
         ttsStore.setState('loading');
@@ -204,7 +205,7 @@ export function TTSMiniPlayer({ topRouteName }: TTSMiniPlayerProps) {
     const paragraphs = ttsStore.paragraphs;
     const book = ttsStore.currentBook;
     const provider = ttsStore.selectedProvider || 'edge';
-    const voiceId = ttsStore.selectedVoice?.id || '';
+    const voiceId = ttsStore.selectedVoice?.id || DEFAULT_TTS_VOICE_ID;
     if (paragraphs[nextIdx] && book) {
       try {
         ttsStore.setState('loading');

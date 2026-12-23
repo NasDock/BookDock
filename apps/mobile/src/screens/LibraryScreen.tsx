@@ -23,6 +23,7 @@ import { useLibraryStore, useThemeStore, useAuthStore } from '../stores';
 import { getTheme, spacing, fontSizes, borderRadius } from '../utils/theme';
 import { useOrientation } from '../hooks/useOrientation';
 import { getCoverImageUrl } from '../services/api';
+import { AddToCollectionSheet } from '../components/CollectionPicker';
 import type { Book } from '@bookdock/api-client';
 import type { RootStackParamList } from '../navigation/types';
 
@@ -106,6 +107,7 @@ export function LibraryScreen() {
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [showHeaderSearch, setShowHeaderSearch] = useState(false);
+  const [collectionBook, setCollectionBook] = useState<Book | null>(null);
   const scrollY = useState(new Animated.Value(0))[0];
   const flatListRef = useRef<FlatList<Book>>(null);
 
@@ -213,14 +215,12 @@ export function LibraryScreen() {
 
     setDownloadingId(book.id);
     try {
-      const path = await downloadBook(book);
-      if (path) {
-        Alert.alert('成功', '书籍已下载，可离线阅读');
-      } else {
-        Alert.alert('错误', '下载失败');
-      }
-    } catch {
-      Alert.alert('错误', '下载失败');
+      await downloadBook(book);
+      Alert.alert('成功', '书籍已下载，可离线阅读');
+    } catch (e) {
+      console.error('下载书籍失败:', e);
+      const message = e instanceof Error ? e.message : String(e);
+      Alert.alert('下载失败', message || '未知错误');
     } finally {
       setDownloadingId(null);
     }
@@ -239,6 +239,7 @@ export function LibraryScreen() {
       <Pressable
         style={styles.gridItem}
         onPress={() => handleBookPress(item)}
+        onLongPress={() => setCollectionBook(item)}
         android_ripple={{ color: theme.colors.primary + '20' }}
       >
         {/* Cover */}
@@ -262,6 +263,16 @@ export function LibraryScreen() {
           <View style={styles.formatBadge}>
             <Text style={styles.formatBadgeText}>{(item.fileType || item.format || 'unknown').toUpperCase()}</Text>
           </View>
+
+          {/* 添加到书单（长按卡片也可触发） */}
+          <TouchableOpacity
+            style={styles.collectionButton}
+            onPress={() => setCollectionBook(item)}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            accessibilityLabel="添加到书单"
+          >
+            <Ionicons name="folder-open-outline" size={14} color="#fff" />
+          </TouchableOpacity>
 
           {/* Download button */}
           <TouchableOpacity
@@ -421,6 +432,11 @@ export function LibraryScreen() {
         </TouchableOpacity>
       )}
 
+      <AddToCollectionSheet
+        visible={!!collectionBook}
+        book={collectionBook}
+        onClose={() => setCollectionBook(null)}
+      />
     </View>
   );
 }
@@ -548,6 +564,16 @@ function createStyles(theme: ReturnType<typeof getTheme>, itemWidth: number) {
       fontSize: 10,
       color: '#fff',
       fontWeight: '600',
+    },
+    collectionButton: {
+      position: 'absolute',
+      top: spacing.xs,
+      left: spacing.xs,
+      backgroundColor: 'rgba(0,0,0,0.4)',
+      borderRadius: borderRadius.full,
+      padding: 5,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     downloadButton: {
       position: 'absolute',

@@ -19,6 +19,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useLibraryStore, useThemeStore } from '../stores';
 import { getTheme, spacing, fontSizes, borderRadius } from '../utils/theme';
 import { getCoverImageUrl } from '../services/api';
+import { AddToCollectionSheet } from '../components/CollectionPicker';
 import type { Book } from '@bookdock/api-client';
 import type { RootStackParamList } from '../navigation/types';
 
@@ -50,6 +51,7 @@ export function SearchScreen() {
 
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
+  const [collectionBook, setCollectionBook] = useState<Book | null>(null);
 
   // 确保书籍数据已加载
   useEffect(() => {
@@ -111,6 +113,7 @@ export function SearchScreen() {
       <TouchableOpacity
         style={[styles.bookItem, { borderBottomColor: theme.colors.border }]}
         onPress={() => handleBookPress(item)}
+        onLongPress={() => setCollectionBook(item)}
         activeOpacity={0.8}
       >
         {/* 封面 */}
@@ -150,8 +153,17 @@ export function SearchScreen() {
           )}
         </View>
 
-        {/* 箭头 */}
-        <Ionicons name="chevron-forward" size={20} color={theme.colors.textSecondary} />
+        {/* 添加到书单（长按整行也可触发） */}
+        <View style={styles.rowActions}>
+          <TouchableOpacity
+            onPress={() => setCollectionBook(item)}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            accessibilityLabel="添加到书单"
+          >
+            <Ionicons name="folder-open-outline" size={20} color={theme.colors.textSecondary} />
+          </TouchableOpacity>
+          <Ionicons name="chevron-forward" size={20} color={theme.colors.textSecondary} />
+        </View>
       </TouchableOpacity>
     );
   }, [theme, handleBookPress]);
@@ -223,6 +235,12 @@ export function SearchScreen() {
           </Text>
         </View>
       )}
+
+      <AddToCollectionSheet
+        visible={!!collectionBook}
+        book={collectionBook}
+        onClose={() => setCollectionBook(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -314,6 +332,11 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontSize: fontSizes.sm,
       lineHeight: 18,
       marginTop: 2,
+    },
+    rowActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
     },
   });
 }

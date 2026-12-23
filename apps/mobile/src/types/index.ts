@@ -10,7 +10,7 @@ export interface LocalBook {
   author: string;
   coverUrl?: string;
   format?: string;
-  fileType?: 'epub' | 'pdf' | 'mobi' | 'txt';
+  fileType?: 'epub' | 'pdf' | 'mobi' | 'azw3' | 'txt';
   filePath?: string;
   fileSize?: number;
   addedAt?: string;

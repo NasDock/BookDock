@@ -162,7 +162,8 @@ export class TtsService {
     const rate = dto.rate ?? 1.0;
     const pitch = dto.pitch ?? 1.0;
     const volume = dto.volume ?? 1.0;
-    const voice = dto.voice || this._defaultVoiceForProvider(provider);
+    // 空字符串 / 纯空白视为未指定音色，回退到 provider 默认音色。
+    const voice = (dto.voice || '').trim() || this._defaultVoiceForProvider(provider);
 
     // 1. Cache lookup — disk is the source of truth.
     const contentHash = this._hashFor(provider, voice, rate, pitch, volume, text);
@@ -467,7 +468,8 @@ export class TtsService {
   private _defaultVoiceForProvider(provider: string): string {
     switch (provider) {
       case 'edge':
-        return 'en-US-AriaNeural';
+        // 与客户端默认音色保持一致（普通话·云扬），避免空音色请求意外变成英文女声。
+        return 'zh-CN-YunyangNeural';
       case 'mi':
         return 'mi-xiaoyou-female';
       default:

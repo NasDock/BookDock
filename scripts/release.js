@@ -117,6 +117,16 @@ function updateVersions(newVersion) {
     }
   });
 
+  // Update HarmonyOS AppScope/app.json5 (versionName + increment versionCode)
+  const hmAppPath = 'apps/hm/AppScope/app.json5';
+  if (fs.existsSync(hmAppPath)) {
+    const hmApp = JSON.parse(fs.readFileSync(hmAppPath, 'utf8'));
+    hmApp.app.versionName = newVersion;
+    hmApp.app.versionCode = (hmApp.app.versionCode || 1000000) + 1;
+    fs.writeFileSync(hmAppPath, JSON.stringify(hmApp, null, 2) + '\n');
+    console.log(`Updated ${hmAppPath} to ${newVersion} (versionCode ${hmApp.app.versionCode})`);
+  }
+
   // Update tauri.conf.json version if exists
   const tauriConfPath = 'apps/desktop/src-tauri/tauri.conf.json';
   if (fs.existsSync(tauriConfPath)) {

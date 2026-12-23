@@ -10,7 +10,7 @@ import { ApiResponse, Note, NotesListResponse, NotesQuery } from '../model/ApiMo
 import { getApiClient } from '../network/ApiClient';
 import { ThemeStore, Theme, spacing, fontSizes, borderRadius } from '../theme/Theme';
 import { AppIcon, AppIconKind } from '../components/AppIcon';
-import { popRoute, pushRoute, RouteName, NotesParams } from '../router/AppRouter';
+import { popRoute, pushRoute, RouteName, NotesParams, BookParams } from '../router/AppRouter';
 
 @Component
 export struct NotesScreen {
@@ -18,6 +18,8 @@ export struct NotesScreen {
   @Prop initialAuthor: string = '';
 
   @State private notes: Note[] = [];
+  @State private selectedNote: Note | null = null;
+  @State private noteActionLoading: string = '';
   @State private isLoading: boolean = true;
   @State private deletingId: string = '';
   @State private showSearchModal: boolean = false;
@@ -33,6 +35,7 @@ export struct NotesScreen {
   @State private themeError: string = '#EF4444';
 
   private unsubscribeTheme: (() => void) | null = null;
+  private lastDeleteTapAt: number = 0;
 
   aboutToAppear(): void {
     this.applyTheme();
@@ -265,6 +268,9 @@ export struct NotesScreen {
       if (this.showSearchModal) {
         this.SearchAuthorModal()
       }
+      if (this.selectedNote) {
+        this.NoteDetailModal(this.selectedNote as Note)
+      }
     }
     .width('100%')
     .height('100%')
@@ -349,6 +355,7 @@ export struct NotesScreen {
         }
         .enabled(this.deletingId !== note.id)
         .onClick((): void => {
+          this.lastDeleteTapAt = Date.now();
           this.handleDeleteNote(note.id);
         })
       }
@@ -360,6 +367,226 @@ export struct NotesScreen {
     .padding(spacing.md)
     .backgroundColor(this.themeSurface)
     .borderRadius(borderRadius.lg)
+    .onClick((): void => {
+      if (Date.now() - this.lastDeleteTapAt < 300) {
+        return;
+      }
+      this.selectedNote = note;
+    })
+  }
+
+  private openNoteBook(note: Note, target: string): void {
+    if (this.noteActionLoading !== '') {
+      return;
+    }
+    this.noteActionLoading = target;
+    getApiClient().getBook(note.bookId).then((res: ApiResponse<Book>): void => {
+      this.noteActionLoading = '';
+      if (res.success && res.data) {
+        const book: Book = res.data;
+        this.selectedNote = null;
+        const p: BookParams = { book: book };
+        if (target === 'detail') {
+          pushRoute(RouteName.BOOK_DETAILS, p);
+        } else {
+          pushRoute(RouteName.READER, p);
+        }
+      } else {
+        promptAction.showToast({ message: res.error ?? res.message ?? '获取书籍失败', duration: 1500 });
+      }
+    }).catch((): void => {
+      this.noteActionLoading = '';
+      promptAction.showToast({ message: '获取书籍失败', duration: 1500 });
+    });
+  }
+
+  @Builder
+  private NoteDetailModal(note: Note) {
+    Stack({ alignContent: Alignment.Center }) {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor('rgba(0,0,0,0.5)')
+        .onClick((): void => {
+          this.selectedNote = null;
+        })
+
+      Column({ space: spacing.md }) {
+        Row() {
+          Text('笔记详情')
+            .fontSize(fontSizes.lg)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.themeText)
+          Row() {
+            AppIcon({ kind: AppIconKind.Close, iconSize: 22, iconColor: this.themeTextSec })
+          }
+          .width(32)
+          .height(32)
+          .justifyContent(FlexAlign.Center)
+          .onClick((): void => {
+            this.selectedNote = null;
+          })
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.SpaceBetween)
+        .alignItems(VerticalAlign.Center)
+        .padding({ bottom: spacing.sm })
+        .border({ width: { bottom: 1 }, color: this.themeBorder })
+
+        Scroll() {
+          Column({ space: spacing.md }) {
+            // 书籍信息
+            Row({ space: spacing.md }) {
+              Column() {
+                AppIcon({ kind: AppIconKind.Book, iconSize: 22, iconColor: '#FFFFFF' })
+              }
+              .width(44)
+              .height(44)
+              .borderRadius(borderRadius.md)
+              .justifyContent(FlexAlign.Center)
+              .backgroundColor(note.color || this.themePrimary)
+
+              Column({ space: 2 }) {
+                Text(note.bookTitle || '未知书籍')
+                  .fontSize(fontSizes.md)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(this.themeText)
+                  .maxLines(2)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                Text(note.author || '未知作者')
+                  .fontSize(fontSizes.s)
+                  .fontColor(this.themeTextSec)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Start)
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            // 原文摘录
+            Column({ space: spacing.xs }) {
+              Text('原文摘录')
+                .fontSize(fontSizes.xs)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.themeTextSec)
+              Column() {
+                Text(note.text || '无')
+                  .fontSize(fontSizes.s)
+                  .fontColor(this.themeText)
+                  .fontStyle(FontStyle.Italic)
+                  .lineHeight(20)
+                  .width('100%')
+              }
+              .width('100%')
+              .padding(spacing.sm)
+              .backgroundColor(this.themeBg)
+              .border({ width: { left: 3 }, color: this.themePrimary })
+              .borderRadius(borderRadius.sm)
+              .alignItems(HorizontalAlign.Start)
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+
+            // 笔记内容
+            Column({ space: spacing.xs }) {
+              Text('笔记内容')
+                .fontSize(fontSizes.xs)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.themeTextSec)
+              Text(note.note || '无')
+                .fontSize(fontSizes.s)
+                .fontColor(this.themeText)
+                .lineHeight(20)
+                .width('100%')
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+
+            // 时间与位置
+            Column({ space: 4 }) {
+              Text('创建于 ' + this.formatDate(note.createdAt))
+                .fontSize(fontSizes.xs)
+                .fontColor(this.themeTextSec)
+              if (note.updatedAt && note.updatedAt !== note.createdAt) {
+                Text('更新于 ' + this.formatDate(note.updatedAt ?? ''))
+                  .fontSize(fontSizes.xs)
+                  .fontColor(this.themeTextSec)
+              }
+              if (note.percentage !== undefined) {
+                Text('位置 ' + Math.round(note.percentage ?? 0).toString() + '%')
+                  .fontSize(fontSizes.xs)
+                  .fontColor(this.themeTextSec)
+              }
+              if (note.cfi) {
+                Text('CFI: ' + note.cfi)
+                  .fontSize(fontSizes.xs)
+                  .fontColor(this.themeTextSec)
+              }
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+            .padding({ top: spacing.sm })
+            .border({ width: { top: 1 }, color: this.themeBorder })
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+        }
+        .width('100%')
+        .constraintSize({ maxHeight: 360 })
+        .scrollBar(BarState.Off)
+
+        // 底部操作
+        Row({ space: spacing.sm }) {
+          Row() {
+            if (this.noteActionLoading === 'detail') {
+              LoadingProgress().width(18).height(18).color(this.themePrimary)
+            } else {
+              Text('查看书籍')
+                .fontSize(fontSizes.md)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.themeText)
+            }
+          }
+          .layoutWeight(1)
+          .height(44)
+          .justifyContent(FlexAlign.Center)
+          .backgroundColor(this.themeBg)
+          .borderRadius(borderRadius.md)
+          .onClick((): void => {
+            this.openNoteBook(note, 'detail');
+          })
+
+          Row() {
+            if (this.noteActionLoading === 'reader') {
+              LoadingProgress().width(18).height(18).color('#FFFFFF')
+            } else {
+              Text('去阅读')
+                .fontSize(fontSizes.md)
+                .fontWeight(FontWeight.Medium)
+                .fontColor('#FFFFFF')
+            }
+          }
+          .layoutWeight(1)
+          .height(44)
+          .justifyContent(FlexAlign.Center)
+          .backgroundColor(this.themePrimary)
+          .borderRadius(borderRadius.md)
+          .onClick((): void => {
+            this.openNoteBook(note, 'reader');
+          })
+        }
+        .width('100%')
+      }
+      .width('90%')
+      .padding(spacing.lg)
+      .backgroundColor(this.themeSurface)
+      .borderRadius(borderRadius.lg)
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+    .height('100%')
   }
 
   @Builder
