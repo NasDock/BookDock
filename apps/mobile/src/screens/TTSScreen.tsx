@@ -15,7 +15,7 @@ import {
   TTSVoice,
   TtsProgressRecord,
 } from "@bookdock/api-client";
-import { pickDefaultVoiceId } from "@bookdock/tts";
+import { DEFAULT_TTS_VOICE_ID, pickDefaultVoiceId } from "@bookdock/tts";
 import { Ionicons } from "@expo/vector-icons";
 import { RouteProp, useIsFocused, useNavigation, useRoute } from "@react-navigation/native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -44,6 +44,7 @@ import TrackPlayer, {
 } from "react-native-track-player";
 import type { RootStackParamList } from "../navigation/types";
 import { getCoverImageUrl } from "../services/api";
+import { clearPrefetchCache } from "../services/ttsAudio";
 import { useTTSStore, useThemeStore } from "../stores";
 import {
   borderRadius,
@@ -147,6 +148,30 @@ async function fetchLastTtsProgress(
   }
 }
 
+/** 当前音色是否在可用列表内；列表为空（接口失败/未加载）时保留当前音色。 */
+function resolveVoiceId(current: string, voices: TTSVoice[]): string {
+  if (current && (voices.length === 0 || voices.some((v) => v.id === current))) {
+    return current;
+  }
+  return pickDefaultVoiceId(voices);
+}
+
+function toVoiceObject(voiceId: string, voices: TTSVoice[]): TTSVoice | null {
+  if (!voiceId) return null;
+  return (
+    voices.find((v) => v.id === voiceId) || {
+      id: voiceId,
+      name: voiceId,
+      language: "zh-CN",
+      gender: "",
+    }
+  );
+}
+
+function prefetchCacheKey(provider: string, voiceId: string, chunkParaId: string) {
+  return `${provider}|${voiceId}|${chunkParaId}`;
+}
+
 export function TTSScreen() {
   const navigation = useNavigation();
   const route = useRoute<TTSScreenRouteProp>();
@@ -235,6 +260,34 @@ export function TTSScreen() {
   const [resumeOffsetMs, setResumeOffsetMs] = useState(0);
 
   const prefetchedRef = useRef<Map<string, string>>(new Map());
+  // 音色 / 服务商以 ttsStore 为单一数据源，同时用 ref 保证异步回调总能读到最新值
+  const providerRef = useRef(provider);
+  const voiceIdRef = useRef(voiceId);
+  const voicesRef = useRef<TTSVoice[]>([]);
+
+  const applyVoicesList = useCallback((vs: TTSVoice[]) => {
+    voicesRef.current = vs;
+    setVoices(vs);
+    useTTSStore.getState().setAvailableVoices(vs);
+  }, []);
+
+  /** 统一写入页面 state、ref 与全局 store，避免局部音色与 store 音色分叉。 */
+  const applyTtsSelection = useCallback(
+    (nextProvider: string, nextVoiceId: string, voiceList?: TTSVoice[]) => {
+      const list = voiceList ?? voicesRef.current;
+      const safeProvider = nextProvider || "edge";
+      const safeVoiceId = resolveVoiceId(nextVoiceId, list);
+      providerRef.current = safeProvider;
+      voiceIdRef.current = safeVoiceId;
+      setProvider(safeProvider);
+      setVoiceId(safeVoiceId);
+      const store = useTTSStore.getState();
+      store.setSelectedProvider(safeProvider);
+      const voiceObj = toVoiceObject(safeVoiceId, list);
+      if (voiceObj) store.setSelectedVoice(voiceObj);
+    },
+    [],
+  );
   const cancelledRef = useRef(false);
   const sleepTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const flatListRef = useRef<FlatList>(null);
@@ -336,15 +389,16 @@ export function TTSScreen() {
         setChapters(existing.chapters);
         chaptersRef.current = existing.chapters;
       }
-      if (existing.selectedProvider) {
-        setProvider(existing.selectedProvider);
-      }
-      if (existing.selectedVoice?.id) {
-        setVoiceId(existing.selectedVoice.id);
-      }
       if (existing.availableVoices.length > 0) {
-        setVoices(existing.availableVoices);
+        applyVoicesList(existing.availableVoices);
       }
+      applyTtsSelection(
+        existing.selectedProvider || providerRef.current || "edge",
+        existing.selectedVoice?.id || voiceIdRef.current || DEFAULT_TTS_VOICE_ID,
+        existing.availableVoices.length > 0
+          ? existing.availableVoices
+          : voicesRef.current,
+      );
 
       (async () => {
         try {
@@ -363,13 +417,13 @@ export function TTSScreen() {
             }
           }
           const activeProvider =
-            existing.selectedProvider || provider || "edge";
+            existing.selectedProvider || providerRef.current || "edge";
           const vRes = await apiClient.getVoices(activeProvider);
           if (cancelled) return;
           const vs = (vRes.success && vRes.data) || [];
           if (vs.length) {
-            setVoices(vs);
-            existing.setAvailableVoices(vs);
+            applyVoicesList(vs);
+            applyTtsSelection(activeProvider, voiceIdRef.current || DEFAULT_TTS_VOICE_ID, vs);
           }
         } catch {
           // 元数据刷新失败不影响当前播放
@@ -402,19 +456,20 @@ export function TTSScreen() {
           ? provider
           : enabledNames[0] || "edge";
         console.log("[TTSScreen] Final provider:", finalProvider);
-        if (finalProvider !== provider) setProvider(finalProvider);
+        providerRef.current = finalProvider;
+        setProvider(finalProvider);
 
         // Voices
         const vRes = await apiClient.getVoices(finalProvider);
         console.log("[TTSScreen] Voices response:", JSON.stringify(vRes));
         if (cancelled) return;
         const vs = (vRes.success && vRes.data) || [];
-        setVoices(vs);
-        ttsStore.setAvailableVoices(vs);
+        applyVoicesList(vs);
         // 默认音色优先云扬·陆(zh-CN-YunyangNeural)，不能直接取 vs[0]：
         // Edge 返回的音色列表里 zh-HK（粤语）排在最前面。
-        const effectiveVoiceId = voiceId || pickDefaultVoiceId(vs);
-        if (!voiceId && vs.length > 0) setVoiceId(effectiveVoiceId);
+        const effectiveVoiceId = resolveVoiceId(voiceIdRef.current, vs);
+        // 立刻同步到全局 store：迷你播放器等路径都从 store 读音色
+        applyTtsSelection(finalProvider, effectiveVoiceId, vs);
 
         // Chapters
         console.log("[TTSScreen] Loading chapters for book:", book.id);
@@ -500,11 +555,12 @@ export function TTSScreen() {
         const vRes = await apiClient.getVoices(provider);
         if (cancelled) return;
         const vs = (vRes.success && vRes.data) || [];
-        setVoices(vs);
-        ttsStore.setAvailableVoices(vs);
-        if (!vs.find((v) => v.id === voiceId)) {
-          setVoiceId(pickDefaultVoiceId(vs));
-        }
+        applyVoicesList(vs);
+        applyTtsSelection(
+          provider,
+          resolveVoiceId(voiceIdRef.current, vs),
+          vs,
+        );
       } catch {
         /* ignore */
       }
@@ -552,8 +608,9 @@ export function TTSScreen() {
       const live = useTTSStore.getState();
       const liveChapterIndex = live.chapterIndex;
       const liveParagraphs = live.paragraphs;
-      const liveProvider = live.selectedProvider || provider;
-      const liveVoiceId = live.selectedVoice?.id || voiceId;
+      const liveProvider = live.selectedProvider || providerRef.current;
+      const liveVoiceId =
+        live.selectedVoice?.id || voiceIdRef.current || DEFAULT_TTS_VOICE_ID;
       const ttsPayload = {
         bookId: book.id,
         chapterIndex: liveChapterIndex,
@@ -578,7 +635,7 @@ export function TTSScreen() {
         /* ignore */
       }
     },
-    [book.id, paragraphs.length, voiceId, provider],
+    [book.id, paragraphs.length],
   );
 
   // ── TrackPlayer event: track ended → auto advance ───────────────────
@@ -600,7 +657,11 @@ export function TTSScreen() {
           // Chapter ended, try next chapter
           const nextChapter = chapterIndex + 1;
           if (nextChapter < chaptersRef.current.length) {
-            await loadChapter(nextChapter, voiceId, provider);
+            await loadChapter(
+              nextChapter,
+              voiceIdRef.current || DEFAULT_TTS_VOICE_ID,
+              providerRef.current || "edge",
+            );
             await playParagraph(0);
           } else {
             // Truly done - no more chapters
@@ -713,6 +774,8 @@ export function TTSScreen() {
     options: { skipEmpty?: boolean; resume?: boolean } = {},
   ) => {
     setChapterIndex(ci);
+    // 统一音色来源：确保页面 state / ref / 全局 store 三方一致
+    applyTtsSelection(prov || "edge", vid || DEFAULT_TTS_VOICE_ID);
     try {
       const apiClient = getApiClient();
       // Some EPUBs have leading chapters (cover, copyright, dedication,
@@ -769,11 +832,8 @@ export function TTSScreen() {
           const prog = await apiClient.getTtsProgress(book.id, effectiveCi);
           if (prog.success && prog.data && !Array.isArray(prog.data)) {
             const rec = prog.data;
-            if (rec.provider) {
-              setProvider(rec.provider);
-              ttsStore.setSelectedProvider(rec.provider);
-            }
-            if (rec.voice) setVoiceId(rec.voice);
+            // 仅恢复播放位置：音色/服务商以用户本地偏好为准，
+            // 避免被其他端写入的旧进度覆盖（与鸿蒙端保持一致）。
             setResumeOffsetMs(Math.max(0, rec.audioOffsetMs || 0));
             ttsStore.setCurrentParagraph(
               Math.min(rec.paragraphIndex, pRes.data.paragraphs.length - 1),
@@ -783,7 +843,6 @@ export function TTSScreen() {
           /* ignore */
         }
       }
-      ttsStore.setSelectedProvider(prov);
     } catch (e) {
       setLoadError((e as Error).message);
     }
@@ -832,23 +891,26 @@ export function TTSScreen() {
     async (idx: number) => {
       if (idx >= paragraphs.length) return;
       const para = paragraphs[idx];
-      if (prefetchedRef.current.has(para.id)) return;
+      const prov = providerRef.current || "edge";
+      const vid = voiceIdRef.current || DEFAULT_TTS_VOICE_ID;
       const chunks = splitForTts(para.text, TTS_CHUNK_MAX);
       const apiClient = getApiClient();
       try {
         for (let i = 0; i < chunks.length; i++) {
           const chunk = chunks[i];
           const chunkParaId = chunks.length > 1 ? `${para.id}#${i}` : para.id;
+          const key = prefetchCacheKey(prov, vid, chunkParaId);
+          if (prefetchedRef.current.has(key)) continue;
           const r = await apiClient.synthesizeParagraph({
             bookId: book.id,
             paragraphId: chunkParaId,
             text: chunk,
-            provider,
-            voice: voiceId,
+            provider: prov,
+            voice: vid,
           });
           if (r.success && r.data) {
             prefetchedRef.current.set(
-              chunkParaId,
+              key,
               resolveAudioUrl(r.data.url, apiClient),
             );
           }
@@ -857,38 +919,41 @@ export function TTSScreen() {
         /* ignore */
       }
     },
-    [book.id, paragraphs, provider, voiceId],
+    [book.id, paragraphs],
   );
 
   const synthesizeParagraph = useCallback(
     async (idx: number): Promise<string[]> => {
       if (idx >= paragraphs.length) return [];
       const para = paragraphs[idx];
+      const prov = providerRef.current || "edge";
+      const vid = voiceIdRef.current || DEFAULT_TTS_VOICE_ID;
       const chunks = splitForTts(para.text, TTS_CHUNK_MAX);
       const apiClient = getApiClient();
       const uris: string[] = [];
       for (let i = 0; i < chunks.length; i++) {
         const chunk = chunks[i];
         const chunkParaId = chunks.length > 1 ? `${para.id}#${i}` : para.id;
-        let uri = prefetchedRef.current.get(chunkParaId);
+        const key = prefetchCacheKey(prov, vid, chunkParaId);
+        let uri = prefetchedRef.current.get(key);
         if (!uri) {
           const r = await apiClient.synthesizeParagraph({
             bookId: book.id,
             paragraphId: chunkParaId,
             text: chunk,
-            provider,
-            voice: voiceId,
+            provider: prov,
+            voice: vid,
           });
           if (!r.success || !r.data)
             throw new Error(r.error || "synthesize failed");
           uri = resolveAudioUrl(r.data.url, apiClient);
-          prefetchedRef.current.set(chunkParaId, uri);
+          prefetchedRef.current.set(key, uri);
         }
         uris.push(uri);
       }
       return uris;
     },
-    [book.id, paragraphs, provider, voiceId],
+    [book.id, paragraphs],
   );
 
   const playParagraph = useCallback(
@@ -1051,11 +1116,15 @@ export function TTSScreen() {
       await TrackPlayer.pause();
       await TrackPlayer.reset();
       ttsStore.setState("idle");
-      await loadChapter(ci, voiceId, provider);
+      await loadChapter(
+        ci,
+        voiceIdRef.current || DEFAULT_TTS_VOICE_ID,
+        providerRef.current || "edge",
+      );
       setShowChapterPicker(false);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [chapterIndex, voiceId, provider, persistProgress, currentParagraph, progress.position],
+    [chapterIndex, persistProgress, currentParagraph, progress.position],
   );
 
   const handleRateChange = useCallback(
@@ -1073,6 +1142,73 @@ export function TTSScreen() {
       await TrackPlayer.setVolume(v);
     },
     [ttsStore],
+  );
+
+  /** 切换音色：清空旧音色预取缓存与队列；播放中则用新音色重播当前段。 */
+  const handleVoiceChange = useCallback(
+    async (voice: TTSVoice) => {
+      if (voice.id === voiceIdRef.current) return;
+      const live = useTTSStore.getState();
+      const wasPlaying = live.state === "playing" || live.state === "loading";
+      const wasActive = wasPlaying || live.state === "paused";
+      applyTtsSelection(providerRef.current || "edge", voice.id, voicesRef.current);
+      prefetchedRef.current.clear();
+      clearPrefetchCache();
+      try {
+        await TrackPlayer.pause();
+        await TrackPlayer.reset();
+      } catch {
+        /* ignore */
+      }
+      live.setState("idle");
+      if (wasActive) {
+        if (wasPlaying) {
+          await playParagraph(currentParagraph);
+        } else {
+          void persistProgress(currentParagraph);
+        }
+      }
+    },
+    [applyTtsSelection, currentParagraph, persistProgress, playParagraph],
+  );
+
+  /** 切换服务商：重新拉取音色列表、选回默认音色，并清理旧队列/缓存。 */
+  const handleProviderChange = useCallback(
+    async (name: string) => {
+      if (!name || name === providerRef.current) return;
+      const live = useTTSStore.getState();
+      const wasPlaying = live.state === "playing" || live.state === "loading";
+      const wasActive = wasPlaying || live.state === "paused";
+      prefetchedRef.current.clear();
+      clearPrefetchCache();
+      try {
+        await TrackPlayer.pause();
+        await TrackPlayer.reset();
+      } catch {
+        /* ignore */
+      }
+      providerRef.current = name;
+      setProvider(name);
+      live.setSelectedProvider(name);
+      live.setState("idle");
+      try {
+        const vRes = await getApiClient().getVoices(name);
+        const vs = (vRes.success && vRes.data) || [];
+        applyVoicesList(vs);
+        const nextVoiceId = pickDefaultVoiceId(vs);
+        applyTtsSelection(name, nextVoiceId, vs);
+      } catch {
+        applyTtsSelection(name, DEFAULT_TTS_VOICE_ID, voicesRef.current);
+      }
+      if (wasActive) {
+        if (wasPlaying) {
+          await playParagraph(currentParagraph);
+        } else {
+          void persistProgress(currentParagraph);
+        }
+      }
+    },
+    [applyTtsSelection, applyVoicesList, currentParagraph, persistProgress, playParagraph],
   );
 
   const handleSleepTimerSet = useCallback((minutes: number) => {
@@ -1663,8 +1799,7 @@ export function TTSScreen() {
                         key={p.name}
                         disabled={!p.enabled}
                         onPress={() => {
-                          setProvider(p.name);
-                          ttsStore.setSelectedProvider(p.name);
+                          void handleProviderChange(p.name);
                         }}
                         style={[
                           styles.chip,
@@ -1708,8 +1843,7 @@ export function TTSScreen() {
                         <TouchableOpacity
                           key={v.id}
                           onPress={() => {
-                            setVoiceId(v.id);
-                            ttsStore.setSelectedVoice(v);
+                            void handleVoiceChange(v);
                           }}
                           style={[
                             styles.voiceListItem,

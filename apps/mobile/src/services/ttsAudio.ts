@@ -3,6 +3,7 @@
  */
 
 import { getApiClient, Paragraph } from "@bookdock/api-client";
+import { DEFAULT_TTS_VOICE_ID } from "@bookdock/tts";
 import TrackPlayer from "react-native-track-player";
 
 const TTS_CHUNK_MAX = 2500;
@@ -51,6 +52,16 @@ function resolveAudioUrl(
 
 const prefetchedCache = new Map<string, string>();
 
+/** 音色为空时回退到默认音色（云扬），避免服务端兜底成其他音色。 */
+function normalizeVoiceId(voiceId?: string) {
+  return (voiceId || "").trim() || DEFAULT_TTS_VOICE_ID;
+}
+
+/** 预取缓存按 provider + 音色 + 段落分块隔离，切换音色后不会误用旧音色音频。 */
+function prefetchKey(provider: string, voiceId: string, chunkParaId: string) {
+  return `${provider}|${voiceId}|${chunkParaId}`;
+}
+
 export function clearPrefetchCache() {
   prefetchedCache.clear();
 }
@@ -61,23 +72,25 @@ export async function prefetchParagraph(
   provider: string,
   voiceId: string,
 ) {
-  if (prefetchedCache.has(paragraph.id)) return;
+  const voice = normalizeVoiceId(voiceId);
   const chunks = splitForTts(paragraph.text, TTS_CHUNK_MAX);
   const apiClient = getApiClient();
   try {
     for (let i = 0; i < chunks.length; i++) {
       const chunk = chunks[i];
       const chunkParaId = chunks.length > 1 ? `${paragraph.id}#${i}` : paragraph.id;
+      const key = prefetchKey(provider, voice, chunkParaId);
+      if (prefetchedCache.has(key)) continue;
       const r = await apiClient.synthesizeParagraph({
         bookId,
         paragraphId: chunkParaId,
         text: chunk,
         provider,
-        voice: voiceId,
+        voice,
       });
       if (r.success && r.data) {
         prefetchedCache.set(
-          chunkParaId,
+          key,
           resolveAudioUrl(r.data.url, apiClient),
         );
       }
@@ -93,25 +106,27 @@ export async function synthesizeParagraphAudio(
   provider: string,
   voiceId: string,
 ): Promise<string[]> {
+  const voice = normalizeVoiceId(voiceId);
   const chunks = splitForTts(paragraph.text, TTS_CHUNK_MAX);
   const apiClient = getApiClient();
   const uris: string[] = [];
   for (let i = 0; i < chunks.length; i++) {
     const chunk = chunks[i];
     const chunkParaId = chunks.length > 1 ? `${paragraph.id}#${i}` : paragraph.id;
-    let uri = prefetchedCache.get(chunkParaId);
+    const key = prefetchKey(provider, voice, chunkParaId);
+    let uri = prefetchedCache.get(key);
     if (!uri) {
       const r = await apiClient.synthesizeParagraph({
         bookId,
         paragraphId: chunkParaId,
         text: chunk,
         provider,
-        voice: voiceId,
+        voice,
       });
       if (!r.success || !r.data)
         throw new Error(r.error || "synthesize failed");
       uri = resolveAudioUrl(r.data.url, apiClient);
-      prefetchedCache.set(chunkParaId, uri);
+      prefetchedCache.set(key, uri);
     }
     uris.push(uri);
   }
