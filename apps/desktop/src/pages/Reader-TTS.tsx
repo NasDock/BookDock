@@ -275,7 +275,11 @@ export default function ReaderTTS() {
         }
         setBook(r.data);
         bookIdRef.current = r.data.id;
-        manager.setPlaybackContext({ bookId: r.data.id, bookTitle: r.data.title });
+        manager.setPlaybackContext({
+          bookId: r.data.id,
+          bookTitle: r.data.title,
+          coverUrl: r.data.coverUrl ?? "",
+        });
 
         const chRes = await apiClient.getChapters(id);
         if (!chRes.success || !chRes.data || chRes.data.length === 0) {

@@ -115,6 +115,8 @@ export type TTSState = 'idle' | 'playing' | 'paused' | 'loading' | 'error';
 export interface TTSPlaybackContext {
   bookId?: string;
   bookTitle?: string;
+  /** 封面地址（相对路径或绝对 URL，由展示端按需拼服务端地址） */
+  coverUrl?: string;
   chapterIndex?: number;
   chapterTitle?: string;
 }
