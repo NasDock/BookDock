@@ -248,11 +248,15 @@ GET /api/books
 | 参数 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
 | `page` | number | 1 | 页码 |
-| `pageSize` | number | 20 | 每页数量 |
-| `search` | string | - | 搜索书名/作者 |
+| `limit` | number | 20 | 每页数量，最大 200（书库页懒加载使用 200） |
+| `search` | string | - | 搜索书名/作者（模糊匹配） |
+| `author` | string | - | 按作者模糊匹配 |
 | `format` | string | - | 按格式筛选（epub/pdf/mobi/txt） |
-| `status` | string | - | 阅读状态（reading/finished/none） |
-| `sort` | string | `-createdAt` | 排序字段（-createdAt/-updatedAt/title） |
+| `progress` | string | `all` | 当前用户阅读状态（all/unread/reading/completed） |
+| `sortBy` | string | `createdAt` | 排序字段（createdAt/updatedAt/title/author/lastRead，`addedAt` 为 `createdAt` 别名） |
+| `order` | string | `desc` | 排序方向（asc/desc） |
+
+> 返回体为 `{ books, total, page, limit, totalPages, stats? }`；`stats`（`{ total, unread, reading, completed }`）仅在 `page=1` 时返回，是当前用户全库阅读状态统计（不受筛选条件影响），供书库页头部展示。
 
 **响应**：
 

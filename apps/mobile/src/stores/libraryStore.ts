@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system';
-import type { Book } from '@bookdock/api-client';
+import type { Book, BookLibraryStats } from '@bookdock/api-client';
 import type { ReaderPosition } from '@bookdock/ebook-reader';
 import type { LocalBook, ReadingState } from '../types';
 import { getApiClient } from '@bookdock/api-client';
@@ -11,6 +11,33 @@ import { useAuthStore } from './authStore';
 // Storage keys
 const READING_PROGRESS_KEY = 'bookdock-reading-progress';
 const BOOKS_PAGE_SIZE = 100;
+/** 书库页每页条数：滚动到底部再加载下一页 */
+export const LIBRARY_PAGE_SIZE = 200;
+
+export interface LibraryBookQuery {
+  search?: string;
+  author?: string;
+  format?: string;
+  progress?: 'all' | 'unread' | 'reading' | 'completed';
+  sortBy?: 'addedAt' | 'title' | 'author' | 'lastRead';
+  order?: 'asc' | 'desc';
+}
+
+function buildLibraryRequest(query: LibraryBookQuery, page: number) {
+  return {
+    page,
+    limit: LIBRARY_PAGE_SIZE,
+    search: query.search?.trim() || undefined,
+    author: query.author?.trim() || undefined,
+    format: query.format && query.format !== 'all' ? query.format : undefined,
+    progress: query.progress && query.progress !== 'all' ? query.progress : undefined,
+    sortBy: query.sortBy === 'lastRead' ? 'lastRead' : query.sortBy === 'addedAt' ? 'createdAt' : (query.sortBy || 'createdAt'),
+    order: query.order || 'desc',
+  };
+}
+
+// 请求序号：筛选条件连续切换时丢弃过期响应，避免旧结果覆盖新结果
+let libraryRequestSeq = 0;
 
 interface LibraryState {
   books: Book[];
@@ -49,6 +76,23 @@ interface LibraryState {
   downloadBook: (book: Book) => Promise<string>;
   deleteLocalBook: (bookId: string) => Promise<void>;
   getLocalBookPath: (bookId: string) => string | null;
+
+  // 书库页分页懒加载状态（独立于其他页面依赖的全量 books）
+  libraryBooks: Book[];
+  libraryTotal: number;
+  libraryPage: number;
+  libraryHasMore: boolean;
+  libraryLoading: boolean;
+  libraryLoadingMore: boolean;
+  libraryError: string | null;
+  /** 仅“加载更多”失败时的错误（首屏/刷新失败写入 libraryError） */
+  libraryLoadMoreError: string | null;
+  libraryStats: BookLibraryStats | null;
+  libraryQuery: LibraryBookQuery;
+  /** 重置到第一页并按条件加载（筛选变化 / 下拉刷新时调用） */
+  fetchLibraryBooks: (query?: LibraryBookQuery) => Promise<void>;
+  /** 追加加载下一页 */
+  loadMoreLibraryBooks: () => Promise<void>;
 }
 
 export const useLibraryStore = create<LibraryState>()(
@@ -341,6 +385,107 @@ export const useLibraryStore = create<LibraryState>()(
       getLocalBookPath: (bookId) => {
         const localBook = get().localBooks.find((b) => b.id === bookId);
         return localBook?.localPath || null;
+      },
+
+      // ─── 书库页分页懒加载 ───────────────────────────────────────────────
+      libraryBooks: [],
+      libraryTotal: 0,
+      libraryPage: 1,
+      libraryHasMore: false,
+      libraryLoading: false,
+      libraryLoadingMore: false,
+      libraryError: null,
+      libraryLoadMoreError: null,
+      libraryStats: null,
+      libraryQuery: {},
+
+      fetchLibraryBooks: async (query) => {
+        const seq = ++libraryRequestSeq;
+        const requestQuery = query ?? get().libraryQuery;
+        // 刷新时保留上一次的列表，等新数据回来整体替换，避免切换筛选时列表反复闪空
+        set({
+          libraryQuery: requestQuery,
+          libraryLoading: true,
+          libraryLoadingMore: false,
+          libraryError: null,
+          libraryLoadMoreError: null,
+        });
+
+        try {
+          const apiClient = getApiClient();
+          const response = await apiClient.getBooks(buildLibraryRequest(requestQuery, 1));
+          if (seq !== libraryRequestSeq) return; // 已有更新的请求，丢弃
+          if (response.success && response.data) {
+            const data = response.data;
+            set({
+              libraryBooks: data.books,
+              libraryTotal: data.total,
+              libraryPage: data.page,
+              libraryHasMore: data.page < data.totalPages,
+              libraryStats: data.stats ?? get().libraryStats,
+              libraryLoading: false,
+            });
+          } else {
+            set({
+              libraryError: response.error || '加载书库失败',
+              libraryLoading: false,
+            });
+          }
+        } catch (error) {
+          if (seq !== libraryRequestSeq) return;
+          set({
+            libraryError: (error as Error).message || '网络错误',
+            libraryLoading: false,
+          });
+        }
+      },
+
+      loadMoreLibraryBooks: async () => {
+        const {
+          libraryLoading,
+          libraryLoadingMore,
+          libraryHasMore,
+          libraryPage,
+          libraryQuery,
+          libraryBooks,
+        } = get();
+        if (libraryLoading || libraryLoadingMore || !libraryHasMore) return;
+
+        const seq = libraryRequestSeq;
+        const nextPage = libraryPage + 1;
+        set({ libraryLoadingMore: true, libraryLoadMoreError: null });
+
+        try {
+          const apiClient = getApiClient();
+          const response = await apiClient.getBooks(buildLibraryRequest(libraryQuery, nextPage));
+          if (seq !== libraryRequestSeq) return; // 期间查询已重置，丢弃
+          if (response.success && response.data) {
+            const data = response.data;
+            // 翻页期间数据变动可能造成重复，按 id 去重追加
+            const seen = new Set(libraryBooks.map((b) => b.id));
+            const appended = data.books.filter((b) => !seen.has(b.id));
+            set({
+              libraryBooks: [...libraryBooks, ...appended],
+              libraryTotal: data.total,
+              libraryPage: data.page,
+              libraryHasMore: data.page < data.totalPages,
+              libraryStats: data.stats ?? get().libraryStats,
+              libraryError: null,
+              libraryLoadingMore: false,
+            });
+          } else {
+            set({
+              libraryLoadMoreError: response.error || '加载更多失败',
+              libraryLoadingMore: false,
+            });
+          }
+        } catch (error) {
+          if (seq !== libraryRequestSeq) return;
+          set({
+            libraryLoadMoreError: (error as Error).message || '网络错误',
+            libraryLoadingMore: false,
+          });
+        }
       },
     }),
     {

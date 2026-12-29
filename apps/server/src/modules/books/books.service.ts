@@ -22,6 +22,7 @@ import {
 } from '../../common/utils/path-guard';
 import { PRISMA_CLIENT } from '../../config/database.module';
 import {
+    BookLibraryStatsDto,
     BookQueryDto,
     BookResponseDto,
     BookStatsDto,
@@ -1061,8 +1062,22 @@ export class BooksService implements OnModuleInit {
   }
 
   async findAll(query: BookQueryDto, userId?: string): Promise<PaginatedBooksDto> {
-    const { page = 1, limit = 20, search, format, author, authorId, language, sortBy = 'createdAt', order = 'desc' } = query;
-    const skip = (page - 1) * limit;
+    const {
+      page = 1,
+      limit = 20,
+      search,
+      format,
+      author,
+      authorId,
+      language,
+      progress,
+      sortBy = 'createdAt',
+      order = 'desc',
+    } = query;
+    const safePage = Math.max(1, page);
+    const safeLimit = Math.min(Math.max(1, limit), 200);
+    const skip = (safePage - 1) * safeLimit;
+    const sortOrder: 'asc' | 'desc' = order === 'asc' ? 'asc' : 'desc';
 
     // Auto-scan local books if DB is empty
     const totalCount = await this.prisma.book.count({ where: { isDeleted: false } });
@@ -1070,12 +1085,32 @@ export class BooksService implements OnModuleInit {
       await this.scanLocalBooks();
     }
 
-    const where: Record<string, unknown> = { isDeleted: false };
+    const where: Record<string, any> = { isDeleted: false };
     if (format) where.format = format;
     if (language) where.language = language;
     if (author) where.author = { contains: author };
     if (search) {
-      where.title = { contains: search };
+      // 书库搜索框同时匹配书名与作者
+      where.OR = [
+        { title: { contains: search } },
+        { author: { contains: search } },
+      ];
+    }
+    // 按当前用户阅读状态过滤（未登录时无法关联进度，保持原样）
+    if (userId && progress && progress !== 'all') {
+      if (progress === 'reading') {
+        where.readingProgress = {
+          some: { userId, progressPct: { gt: 0, lt: 100 } },
+        };
+      } else if (progress === 'completed') {
+        where.readingProgress = {
+          some: { userId, progressPct: { gte: 100 } },
+        };
+      } else if (progress === 'unread') {
+        where.readingProgress = {
+          none: { userId, progressPct: { gt: 0 } },
+        };
+      }
     }
 
     const include: any = {
@@ -1092,32 +1127,189 @@ export class BooksService implements OnModuleInit {
       };
     }
 
-    const [books, total] = await Promise.all([
-      this.prisma.book.findMany({
+    const sortField = BooksService.resolveBookSortField(sortBy);
+
+    const totalPromise = this.prisma.book.count({ where });
+    // 全库阅读状态统计只在首页计算，翻页时不需要重复统计（客户端保留上次结果）
+    const statsPromise =
+      safePage === 1
+        ? this.getUserLibraryStats(userId)
+        : Promise.resolve<BookLibraryStatsDto | undefined>(undefined);
+    let books: any[];
+    if (sortField === 'lastReadAt' && userId) {
+      books = await this.findBooksPageOrderedByLastRead(
+        where,
+        include,
+        userId,
+        skip,
+        safeLimit,
+        sortOrder,
+      );
+    } else {
+      // 非阅读时间排序：按字段 + id 二级排序，避免翻页时相同值记录顺序漂移导致重复/遗漏
+      books = await this.prisma.book.findMany({
         where,
         skip,
-        take: limit,
-        orderBy: { [sortBy]: order },
+        take: safeLimit,
+        orderBy: [
+          { [sortField === 'lastReadAt' ? 'createdAt' : sortField]: sortOrder },
+          { id: sortOrder },
+        ],
         include,
-      }),
-      this.prisma.book.count({ where }),
-    ]);
+      });
+    }
 
-    const bookIds = books.map((b) => b.id);
+    const [total, stats] = await Promise.all([totalPromise, statsPromise]);
+
+    const progressMap = await this.loadProgressMap(
+      userId,
+      books.map((b) => b.id),
+    );
+
+    return {
+      books: books.map((b) => this.toBookResponse(b, progressMap.get(b.id))),
+      total,
+      page: safePage,
+      limit: safeLimit,
+      totalPages: Math.ceil(total / safeLimit),
+      ...(stats ? { stats } : {}),
+    };
+  }
+
+  /** 允许排序的 Book 字段白名单（外加 lastRead 别名 → 按 readingProgress.lastReadAt 排序） */
+  private static readonly SORTABLE_BOOK_FIELDS = new Set([
+    'createdAt',
+    'updatedAt',
+    'title',
+    'author',
+    'readCount',
+    'downloadCount',
+    'publishedDate',
+  ]);
+
+  private static resolveBookSortField(sortBy: string): string {
+    const alias =
+      sortBy === 'lastRead' || sortBy === 'lastReadAt'
+        ? 'lastReadAt'
+        : sortBy === 'addedAt'
+          ? 'createdAt'
+          : sortBy;
+    if (alias === 'lastReadAt') return 'lastReadAt';
+    return BooksService.SORTABLE_BOOK_FIELDS.has(alias) ? alias : 'createdAt';
+  }
+
+  private async loadProgressMap(userId: string | undefined, bookIds: string[]) {
     const progresses = userId && bookIds.length > 0
       ? await this.prisma.readingProgress.findMany({
           where: { userId, bookId: { in: bookIds } },
         })
       : [];
-    const progressMap = new Map(progresses.map((p) => [p.bookId, p]));
+    return new Map(progresses.map((p) => [p.bookId, p]));
+  }
 
+  /**
+   * 全库阅读状态统计（header 展示用，与分页/筛选无关）。
+   * 与客户端原本的判定保持一致：progressPct === 0 算未读、0<p<100 在读、>=100 已读完。
+   */
+  private async getUserLibraryStats(userId?: string): Promise<BookLibraryStatsDto> {
+    const base = { isDeleted: false };
+    if (!userId) {
+      const total = await this.prisma.book.count({ where: base });
+      return { total, unread: total, reading: 0, completed: 0 };
+    }
+
+    const [total, reading, completed] = await Promise.all([
+      this.prisma.book.count({ where: base }),
+      this.prisma.book.count({
+        where: {
+          ...base,
+          readingProgress: { some: { userId, progressPct: { gt: 0, lt: 100 } } },
+        },
+      }),
+      this.prisma.book.count({
+        where: {
+          ...base,
+          readingProgress: { some: { userId, progressPct: { gte: 100 } } },
+        },
+      }),
+    ]);
     return {
-      books: books.map((b) => this.toBookResponse(b, progressMap.get(b.id))),
       total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
+      unread: Math.max(0, total - reading - completed),
+      reading,
+      completed,
     };
+  }
+
+  /**
+   * 按当前用户「最近阅读」排序的分页查询。
+   *
+   * Prisma 不支持按一对多关联字段排序，这里分两段拼接：
+   *   1. 有阅读时间记录的书（按 lastReadAt 排序）
+   *   2. 其余书（按 createdAt 排序）
+   * 并依据 skip/take 精确切出当页，保证翻页结果稳定、可完整遍历。
+   */
+  private async findBooksPageOrderedByLastRead(
+    where: Record<string, any>,
+    include: any,
+    userId: string,
+    skip: number,
+    take: number,
+    order: 'asc' | 'desc',
+  ): Promise<any[]> {
+    const progressRows = await this.prisma.readingProgress.findMany({
+      where: { userId, lastReadAt: { not: null } },
+      orderBy: [{ lastReadAt: order }, { id: order }],
+      select: { bookId: true },
+    });
+    const orderedProgressIds = progressRows.map((p) => p.bookId);
+
+    // 满足当前筛选条件、且读过（有 lastReadAt）的书，保持最近阅读顺序
+    let progressedIds: string[] = [];
+    if (orderedProgressIds.length > 0) {
+      const matched = await this.prisma.book.findMany({
+        where: { ...where, id: { in: orderedProgressIds } },
+        select: { id: true },
+      });
+      const matchedSet = new Set(matched.map((b) => b.id));
+      progressedIds = orderedProgressIds.filter((id) => matchedSet.has(id));
+    }
+
+    const pageIds: string[] = [];
+    if (skip < progressedIds.length) {
+      pageIds.push(...progressedIds.slice(skip, skip + take));
+    }
+
+    if (pageIds.length < take) {
+      // 无阅读记录的书：排在有阅读记录的书之后，按 createdAt 排序
+      const whereWithoutProgress = { ...where };
+      delete whereWithoutProgress.readingProgress;
+      const andConditions: any[] = [whereWithoutProgress];
+      if (where.readingProgress) andConditions.push({ readingProgress: where.readingProgress });
+      andConditions.push({
+        readingProgress: { none: { userId, lastReadAt: { not: null } } },
+      });
+
+      const rest = await this.prisma.book.findMany({
+        where: { AND: andConditions },
+        skip: Math.max(0, skip - progressedIds.length),
+        take: take - pageIds.length,
+        orderBy: [{ createdAt: order }, { id: order }],
+        select: { id: true },
+      });
+      pageIds.push(...rest.map((b) => b.id));
+    }
+
+    if (pageIds.length === 0) return [];
+
+    const fullBooks = await this.prisma.book.findMany({
+      where: { id: { in: pageIds }, isDeleted: false },
+      include,
+    });
+    const bookMap = new Map(fullBooks.map((b) => [b.id, b]));
+    return pageIds
+      .map((id) => bookMap.get(id))
+      .filter((b): b is NonNullable<typeof b> => Boolean(b));
   }
 
   async findOne(id: string, userId?: string): Promise<BookResponseDto> {

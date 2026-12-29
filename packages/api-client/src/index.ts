@@ -53,6 +53,23 @@ export interface Book {
   isbn?: string;
 }
 
+export interface BookLibraryStats {
+  total: number;
+  unread: number;
+  reading: number;
+  completed: number;
+}
+
+export interface PaginatedBooks {
+  books: Book[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  /** 当前用户全库阅读状态统计（不受筛选条件影响） */
+  stats?: BookLibraryStats;
+}
+
 export interface ApiKey {
   id: string;
   name: string;
@@ -387,7 +404,21 @@ class ApiClient {
   }
 
   // Book endpoints
-  async getBooks(params?: { page?: number; limit?: number; search?: string }): Promise<ApiResponse<{ books: Book[]; total: number; page: number; limit: number; totalPages: number }>> {
+  async getBooks(params?: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    /** 按作者模糊匹配 */
+    author?: string;
+    /** 按格式精确匹配（epub/pdf/mobi/...） */
+    format?: string;
+    language?: string;
+    /** createdAt / updatedAt / title / author / lastRead（或 addedAt） */
+    sortBy?: string;
+    order?: 'asc' | 'desc';
+    /** 仅本地书库分页：按当前用户阅读状态过滤 */
+    progress?: 'all' | 'unread' | 'reading' | 'completed';
+  }): Promise<ApiResponse<PaginatedBooks>> {
     const { data } = await this.client.get('/books', { params });
     return data;
   }

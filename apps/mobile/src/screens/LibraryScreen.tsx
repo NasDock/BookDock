@@ -20,6 +20,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useLibraryStore, useThemeStore, useAuthStore } from '../stores';
+import { LIBRARY_PAGE_SIZE, type LibraryBookQuery } from '../stores/libraryStore';
 import { getTheme, spacing, fontSizes, borderRadius } from '../utils/theme';
 import { useOrientation } from '../hooks/useOrientation';
 import { getCoverImageUrl } from '../services/api';
@@ -91,17 +92,23 @@ export function LibraryScreen() {
   const actualTheme = useThemeStore((state) => state.actualTheme);
   const theme = getTheme(actualTheme === 'dark');
   const {
-    books,
     localBooks,
-    fetchBooks,
     downloadBook,
     deleteLocalBook,
-    isLoading,
-    error,
+    // 书库页分页懒加载状态（独立于其他页面依赖的全量 books）
+    libraryBooks,
+    libraryTotal,
+    libraryHasMore,
+    libraryLoading,
+    libraryLoadingMore,
+    libraryError,
+    libraryLoadMoreError,
+    libraryStats,
+    fetchLibraryBooks,
+    loadMoreLibraryBooks,
   } = useLibraryStore();
 
   const [refreshing, setRefreshing] = useState(false);
-  const [localSearchQuery, setLocalSearchQuery] = useState('');
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [filterFormat, setFilterFormat] = useState<string>('all');
   const [filterStatus, setFilterStatus] = useState<string>('all');
@@ -117,54 +124,37 @@ export function LibraryScreen() {
 
   const styles = useMemo(() => createStyles(theme, itemWidth), [theme, itemWidth]);
 
-  useFocusEffect(
-    useCallback(() => {
-      fetchBooks();
-    }, [fetchBooks])
+  // 筛选条件下推服务端
+  const libraryQuery = useMemo<LibraryBookQuery>(
+    () => ({
+      format: filterFormat,
+      progress: filterStatus as LibraryBookQuery['progress'],
+    }),
+    [filterFormat, filterStatus],
   );
 
-  const filteredBooks = useMemo(() => {
-    let result = [...books];
+  // 首次进入与筛选变化时从第一页重新加载
+  useEffect(() => {
+    void fetchLibraryBooks(libraryQuery);
+  }, [libraryQuery, fetchLibraryBooks]);
 
-    // Search
-    const query = localSearchQuery.toLowerCase();
-    if (query) {
-      result = result.filter(
-        (book) =>
-          book.title.toLowerCase().includes(query) ||
-          book.author.toLowerCase().includes(query)
-      );
-    }
+  // 从详情/阅读页返回时刷新进度；已加载多页时跳过，避免列表被截回第一页
+  useFocusEffect(
+    useCallback(() => {
+      const state = useLibraryStore.getState();
+      if (state.libraryLoading) return;
+      if (state.libraryBooks.length === 0 && !state.libraryError) return;
+      if (state.libraryBooks.length > LIBRARY_PAGE_SIZE) return;
+      void state.fetchLibraryBooks(state.libraryQuery);
+    }, [])
+  );
 
-    // Format filter
-    if (filterFormat !== 'all') {
-      result = result.filter((book) => book.fileType === filterFormat);
-    }
-
-    // Status filter
-    if (filterStatus !== 'all') {
-      result = result.filter((book) => {
-        const progress = book.readingProgress ?? 0;
-        if (filterStatus === 'unread') return progress === 0;
-        if (filterStatus === 'reading') return progress > 0 && progress < 100;
-        if (filterStatus === 'completed') return progress >= 100;
-        return true;
-      });
-    }
-
-    return result;
-  }, [books, localSearchQuery, filterFormat, filterStatus]);
-
-  const stats = useMemo(() => {
-    const total = books.length;
-    const completed = books.filter((b) => (b.readingProgress ?? 0) >= 100).length;
-    const reading = books.filter((b) => {
-      const p = b.readingProgress ?? 0;
-      return p > 0 && p < 100;
-    }).length;
-    const unread = total - completed - reading;
-    return { total, completed, reading, unread };
-  }, [books]);
+  const stats = libraryStats ?? {
+    total: libraryTotal,
+    unread: 0,
+    reading: 0,
+    completed: 0,
+  };
 
   const handleBookPress = useCallback((book: Book) => {
     navigation.navigate('BookDetails', { book });
@@ -176,9 +166,9 @@ export function LibraryScreen() {
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
-    await fetchBooks();
+    await fetchLibraryBooks(libraryQuery);
     setRefreshing(false);
-  }, [fetchBooks]);
+  }, [fetchLibraryBooks, libraryQuery]);
 
   const handleScroll = useCallback((event: { nativeEvent: { contentOffset: { y: number } } }) => {
     const y = event.nativeEvent.contentOffset.y;
@@ -376,7 +366,10 @@ export function LibraryScreen() {
 
       {/* Count & Stats */}
       <View style={styles.countRow}>
-        <Text style={styles.countText}>共 {filteredBooks.length} 本书</Text>
+        <View style={styles.countLeft}>
+          <Text style={styles.countText}>共 {libraryTotal} 本书</Text>
+          {libraryLoading && <ActivityIndicator size="small" color={theme.colors.primary} />}
+        </View>
         <Text style={styles.statsText}>
           {stats.unread} 未读 · {stats.completed} 已读完 · <Text style={{ color: theme.colors.primary }}>{stats.reading} 在读</Text>
         </Text>
@@ -384,7 +377,37 @@ export function LibraryScreen() {
     </View>
   );
 
-  if (isLoading && books.length === 0) {
+  const renderFooter = () => {
+    if (libraryBooks.length === 0) return null;
+    return (
+      <View style={styles.listFooter}>
+        {libraryLoadingMore ? (
+          <View style={styles.footerRow}>
+            <ActivityIndicator size="small" color={theme.colors.primary} />
+            <Text style={styles.footerText}>加载中...</Text>
+          </View>
+        ) : libraryLoadMoreError ? (
+          <TouchableOpacity onPress={() => void loadMoreLibraryBooks()}>
+            <Text style={[styles.footerText, styles.footerError]}>加载更多失败，点击重试</Text>
+          </TouchableOpacity>
+        ) : libraryError ? (
+          <TouchableOpacity onPress={() => void fetchLibraryBooks(libraryQuery)}>
+            <Text style={[styles.footerText, styles.footerError]}>刷新失败，点击重试</Text>
+          </TouchableOpacity>
+        ) : libraryHasMore ? (
+          <TouchableOpacity onPress={() => void loadMoreLibraryBooks()}>
+            <Text style={styles.footerText}>
+              加载更多（已显示 {libraryBooks.length} / {libraryTotal} 本）
+            </Text>
+          </TouchableOpacity>
+        ) : (
+          <Text style={styles.footerText}>已加载全部 {libraryTotal} 本</Text>
+        )}
+      </View>
+    );
+  };
+
+  if (libraryLoading && libraryBooks.length === 0) {
     return (
       <View style={[styles.container, { backgroundColor: theme.colors.background, justifyContent: 'center', alignItems: 'center' }]}>
         <ActivityIndicator size="large" color={theme.colors.primary} />
@@ -397,14 +420,17 @@ export function LibraryScreen() {
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
       <FlatList
         ref={flatListRef}
-        data={filteredBooks}
+        data={libraryBooks}
         keyExtractor={(item) => item.id}
         numColumns={gridColumns}
         key={`grid-${gridColumns}`}
         renderItem={renderBookItem}
         ListHeaderComponent={renderHeader}
+        ListFooterComponent={renderFooter}
         contentContainerStyle={styles.listContentContainer}
         columnWrapperStyle={styles.gridRow}
+        onEndReached={() => void loadMoreLibraryBooks()}
+        onEndReachedThreshold={0.5}
         onScroll={handleScroll}
         scrollEventThrottle={200}
         refreshControl={
@@ -417,7 +443,13 @@ export function LibraryScreen() {
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
             <Ionicons name="library-outline" size={64} color={theme.colors.textSecondary} />
-            <Text style={styles.emptyText}>{error || '书库为空'}</Text>
+            <Text style={styles.emptyText}>
+              {libraryError
+                ? libraryError
+                : (libraryStats?.total ?? 0) > 0
+                  ? '没有找到符合条件的书籍'
+                  : '书库为空'}
+            </Text>
             <Text style={styles.emptySubtext}>下拉刷新</Text>
           </View>
         }
@@ -512,6 +544,28 @@ function createStyles(theme: ReturnType<typeof getTheme>, itemWidth: number) {
     countText: {
       fontSize: fontSizes.sm,
       color: theme.colors.textSecondary,
+    },
+    countLeft: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+    },
+    listFooter: {
+      paddingVertical: spacing.lg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    footerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+    },
+    footerText: {
+      fontSize: fontSizes.sm,
+      color: theme.colors.textSecondary,
+    },
+    footerError: {
+      color: '#EF4444',
     },
     listContentContainer: {
       paddingBottom: spacing.xl,

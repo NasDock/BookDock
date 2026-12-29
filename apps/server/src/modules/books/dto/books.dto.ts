@@ -2,6 +2,7 @@ import {
   IsString,
   IsOptional,
   IsEnum,
+  IsIn,
   IsInt,
   Min,
   Max,
@@ -112,11 +113,11 @@ export class BookQueryDto {
   @IsOptional()
   page?: number = 1;
 
-  @ApiPropertyOptional({ default: 20 })
+  @ApiPropertyOptional({ default: 20, maximum: 200 })
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(100)
+  @Max(200)
   @IsOptional()
   limit?: number = 20;
 
@@ -145,7 +146,12 @@ export class BookQueryDto {
   @IsOptional()
   language?: string;
 
-  @ApiPropertyOptional({ default: 'createdAt' })
+  @ApiPropertyOptional({ description: '按当前用户的阅读状态过滤', enum: ['all', 'unread', 'reading', 'completed'] })
+  @IsIn(['all', 'unread', 'reading', 'completed'])
+  @IsOptional()
+  progress?: 'all' | 'unread' | 'reading' | 'completed';
+
+  @ApiPropertyOptional({ default: 'createdAt', description: '支持 createdAt / updatedAt / title / author / lastReadAt（或别名 addedAt / lastRead）' })
   @IsString()
   @IsOptional()
   sortBy?: string = 'createdAt';
@@ -230,6 +236,20 @@ export class BookResponseDto {
   lastReadAt?: Date;
 }
 
+export class BookLibraryStatsDto {
+  @ApiProperty()
+  total: number;
+
+  @ApiProperty()
+  unread: number;
+
+  @ApiProperty()
+  reading: number;
+
+  @ApiProperty()
+  completed: number;
+}
+
 export class PaginatedBooksDto {
   @ApiProperty({ type: [BookResponseDto] })
   books: BookResponseDto[];
@@ -245,6 +265,9 @@ export class PaginatedBooksDto {
 
   @ApiProperty()
   totalPages: number;
+
+  @ApiPropertyOptional({ type: BookLibraryStatsDto, description: '当前用户全库阅读状态统计（不受筛选条件影响）' })
+  stats?: BookLibraryStatsDto;
 }
 
 export class UploadBookDto {
