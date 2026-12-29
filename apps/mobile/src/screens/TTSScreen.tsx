@@ -45,6 +45,7 @@ import TrackPlayer, {
 import type { RootStackParamList } from "../navigation/types";
 import { getCoverImageUrl } from "../services/api";
 import { clearPrefetchCache } from "../services/ttsAudio";
+import { useTtsPlayEvent } from "../hooks/usePlayEventTracking";
 import { useTTSStore, useThemeStore } from "../stores";
 import {
   borderRadius,
@@ -251,6 +252,21 @@ export function TTSScreen() {
   // Use ttsStore state for UI to avoid flicker during paragraph transitions
   const isPlaying = ttsStore.state === "playing";
   const isPaused = ttsStore.state === "paused";
+  const annualProgressPct = Math.max(
+    0,
+    Math.min(
+      100,
+      Math.round(
+        ((chapterIndex +
+          (ttsStore.totalParagraphs > 0
+            ? (currentParagraph + 1) / ttsStore.totalParagraphs
+            : 0)) /
+          Math.max(1, chapters.length)) *
+          100,
+      ),
+    ),
+  );
+  useTtsPlayEvent(book, isPlaying, isPaused, annualProgressPct);
   const isLoadingAudio =
     ttsStore.state === "loading" ||
     playbackState === State.Connecting ||

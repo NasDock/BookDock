@@ -31,6 +31,7 @@ export type RootStackParamList = {
   CollectionAddBooks: { collectionId: string; collectionName?: string };
   Notes: { bookId?: string; author?: string };
   Stats: undefined;
+  AnnualReport: undefined;
 };
 
 // Tab navigator param list

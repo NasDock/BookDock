@@ -51,6 +51,7 @@ import React, {
 } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useThemeStore } from "../stores/authStore";
+import { useTtsPlayEvent } from "../hooks/usePlayEventTracking";
 import "../tts-player-themes.css";
 
 type PopoverKind = "speed" | "voice" | "settings" | "sleep";
@@ -826,6 +827,19 @@ export default function ReaderTTS() {
   };
 
   // ── Render ───────────────────────────────────────────────────────────
+  const annualProgressPct = Math.max(
+    0,
+    Math.min(
+      100,
+      Math.round(
+        ((chapterIndex + (progress.chapterProgress || 0)) /
+          Math.max(1, chapters.length)) *
+          100,
+      ),
+    ),
+  );
+  useTtsPlayEvent(book, state === "playing", state === "paused", annualProgressPct);
+
   if (isLoading) {
     return (
       <div className="flex-1 min-h-0 flex items-center justify-center bg-gray-50 dark:bg-gray-900">

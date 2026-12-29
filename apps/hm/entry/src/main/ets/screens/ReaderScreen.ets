@@ -20,6 +20,7 @@ import { ReaderStore, ReaderMode, ReadingMode } from '../store/ReaderStore';
 import { ThemeStore, Theme, spacing, fontSizes, borderRadius } from '../theme/Theme';
 import { AppIcon, AppIconKind } from '../components/AppIcon';
 import { popRoute, pushRoute, RouteName, BookParams, TTSParams } from '../router/AppRouter';
+import { ensurePlayEventRecorder, playEventRecorder, bookToPlayTrack, flushPlayEvents } from '../services/PlayEventRecorder';
 import { FileHelper } from '../utils/FileHelper';
 import { applySystemBars } from '../utils/SystemBarHelper';
 import {
@@ -187,6 +188,7 @@ export struct ReaderScreen {
   private readingStartTime: number = 0;
   private accumulatedReadingTime: number = 0;
   private isReadingActive: boolean = false;
+  private playEventTimer: number = -1;
 
   aboutToAppear(): void {
     this.book = this.initialBook;
@@ -489,9 +491,22 @@ export struct ReaderScreen {
       this.isReadingActive = true;
       this.readingStartTime = Date.now();
     }
+    ensurePlayEventRecorder();
+    playEventRecorder.start(bookToPlayTrack(this.book, 'READING'), this.latestPercentage);
+    if (this.playEventTimer < 0) {
+      this.playEventTimer = setInterval((): void => {
+        playEventRecorder.tick(this.latestPercentage, true);
+      }, 1000);
+    }
   }
 
   private stopReadingTimer(): void {
+    if (this.playEventTimer >= 0) {
+      clearInterval(this.playEventTimer);
+      this.playEventTimer = -1;
+    }
+    playEventRecorder.end('exit', this.latestPercentage);
+    flushPlayEvents();
     if (this.isReadingActive && this.readingStartTime > 0) {
       const elapsed: number = Math.floor((Date.now() - this.readingStartTime) / 1000);
       this.accumulatedReadingTime += elapsed;

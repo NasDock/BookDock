@@ -43,7 +43,15 @@
           "sounds": []
         }
       ],
-      "expo-font"
+      "expo-font",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "允许 BookDock 访问相册以保存年度报告长图",
+          "savePhotosPermission": "允许 BookDock 将年度报告保存到相册",
+          "isAccessMediaLocationEnabled": false
+        }
+      ]
     ],
     "extra": {
       "eas": {

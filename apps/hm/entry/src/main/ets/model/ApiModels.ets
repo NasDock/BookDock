@@ -569,3 +569,160 @@ export interface RecommendationsQuery {
 export interface AddFavoritePayload {
   bookId: string;
 }
+// ─── Annual Report / Play Events ────────────────────────────────────
+export interface AnnualReportCoverage {
+  from: string | null;
+  to: string | null;
+  rows: number;
+  activeDays: number;
+}
+
+export interface AnnualReportTrackItem {
+  trackId: string | null;
+  name: string;
+  artist: string | null;
+  album: string | null;
+  cover: string | null;
+  type: string;
+  duration: number | null;
+  plays: number;
+  completedCount: number;
+  listenMs: number | null;
+  lastPlayedAt: string;
+}
+
+export interface AnnualReportAlbumItem {
+  albumId: string | null;
+  name: string;
+  artist: string | null;
+  cover: string | null;
+  type: string;
+  listenMs: number;
+  plays: number;
+  firstListenedAt: string;
+  lastListenedAt: string;
+}
+
+export interface AnnualReportArtistItem {
+  artistId: string | null;
+  name: string;
+  avatar: string | null;
+  plays: number;
+  completedCount: number;
+  distinctTracks: number;
+  listenMs: number | null;
+}
+
+export interface AnnualReportMonthlyItem {
+  month: number;
+  listenMs: number;
+  activeDays: number;
+}
+
+export interface AnnualReportHourlyItem {
+  hour: number;
+  listenMs: number;
+}
+
+export interface AnnualReportWeekdayItem {
+  weekday: number;
+  listenMs: number;
+  activeDays: number;
+}
+
+export interface AnnualReportTypeItem {
+  type: string;
+  listenMs: number;
+  plays: number;
+}
+
+export interface AnnualReportDeviceItem {
+  deviceName: string;
+  plays: number;
+  completedCount: number;
+  listenMs: number | null;
+}
+
+export interface AnnualReportExtremes {
+  firstAlbum: AnnualReportAlbumItem | null;
+  latestNightTrack: AnnualReportTrackItem | null;
+  earliestMorningTrack: AnnualReportTrackItem | null;
+}
+
+export interface AnnualReportTotals {
+  listenMs: number;
+  listenHours: number;
+  segments: number;
+  activeDays: number;
+  distinctAlbums: number;
+  distinctArtists: number;
+  distinctTracks: number;
+  completedCount: number;
+}
+
+export interface AnnualReportCoveragePair {
+  listen: AnnualReportCoverage;
+  track: AnnualReportCoverage;
+}
+
+export interface AnnualReport {
+  year: number;
+  generatedAt: string;
+  timezoneOffsetMinutes: number;
+  dataSource: string;
+  notes: string[];
+  coverage: AnnualReportCoveragePair;
+  totals: AnnualReportTotals;
+  monthly: AnnualReportMonthlyItem[];
+  hourly: AnnualReportHourlyItem[];
+  weekday: AnnualReportWeekdayItem[];
+  topAlbums: AnnualReportAlbumItem[];
+  topArtists: AnnualReportArtistItem[];
+  topTracks: AnnualReportTrackItem[];
+  tracksUnordered: boolean;
+  byType: AnnualReportTypeItem[];
+  byDevice: AnnualReportDeviceItem[];
+  extremes: AnnualReportExtremes;
+}
+
+export interface PlayEventInput {
+  eventUuid: string;
+  trackId?: string | null;
+  albumId?: string | null;
+  artistId?: string | null;
+  trackName?: string;
+  artistName?: string | null;
+  albumName?: string | null;
+  trackType?: string;
+  duration?: number | null;
+  cover?: string | null;
+  playedMs: number;
+  startedAt: string;
+  endedAt: string;
+  progressStart?: number;
+  progressEnd?: number;
+  completed?: boolean;
+  deviceId?: string | null;
+  deviceName?: string | null;
+  platform?: string | null;
+  clientType?: string | null;
+  source?: string;
+  isSyncMode?: boolean;
+}
+
+export interface PlayEventBatchPayload {
+  events: PlayEventInput[];
+}
+
+export interface PlayEventBatchResult {
+  accepted: number;
+  duplicated: number;
+  rejected: number;
+  deviceDowngraded: number;
+  errors: string[];
+}
+
+export interface AnnualReportQuery {
+  tzOffset: number;
+  topLimit: number;
+}

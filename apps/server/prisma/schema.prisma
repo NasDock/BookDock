@@ -520,4 +520,47 @@ model ReadingSession {
   @@map("reading_sessions")
 }
 
+/// 年度报告播放/阅读段事件（append-only，零外键、字段全部快照）。
+/// BookDock 口径映射：track=书籍、album=书单、artist=作者；trackType: READING | AUDIOBOOK。
+/// 实体清理/删除书籍、书单、作者都不能连带删除事件，因此不声明任何 Prisma 关系。
+model PlayEvent {
+  id            Int      @id @default(autoincrement())
+  userId        String                 // 逻辑外键，不建 FK
+  eventUuid     String                 // 端上生成，幂等去重键
+
+  trackId       String?                // 书籍 ID，不建外键，实体被删后仍保留
+  albumId       String?                // 书单 ID，同上
+  artistId      String?                // 作者 ID，同上
+
+  trackName     String   @default("")  // 快照：书名
+  artistName    String?                // 快照：作者名
+  albumName     String?                // 快照：书单名
+  trackType     String   @default("READING") // READING | AUDIOBOOK
+  duration      Int?                   // 总进度量；BookDock 用 100 表示百分比口径
+  cover         String?                // 封面快照
+
+  playedMs      Int      @default(0)   // 本次阅读/播放段实际时长（毫秒）
+  startedAt     DateTime               // 端上时间，UTC 存
+  endedAt       DateTime
+  progressStart Int      @default(0)   // 起止进度（0-100 百分比）
+  progressEnd   Int      @default(0)
+  completed     Boolean  @default(false) // duration > 0 时服务端按 progressEnd >= duration * 0.95 重算
+
+  deviceId      String?                // 拿不到就 null
+  deviceName    String?
+  platform      String?                // desktop / web / phone / tablet / hm ...
+  clientType    String?                // desktop / mobile / hm
+  source        String   @default("bookdock")
+  isSyncMode    Boolean  @default(false)
+
+  createdAt     DateTime @default(now())
+
+  @@unique([userId, eventUuid])
+  @@index([userId, startedAt])
+  @@index([userId, trackId, startedAt])
+  @@index([userId, albumId])
+  @@index([userId, artistId])
+  @@map("play_events")
+}
+
 // =============================================================================

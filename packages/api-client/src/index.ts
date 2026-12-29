@@ -1,5 +1,14 @@
 import axios from 'axios';
 import type { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
+import type {
+  AnnualReport,
+  AnnualReportQueryOptions,
+  PlayEventBatchResult,
+  PlayEventInput,
+  PlayEventStats,
+} from './annual-report';
+
+export * from './annual-report';
 
 export interface ApiResponse<T = unknown> {
   success: boolean;
@@ -477,6 +486,32 @@ class ApiClient {
 
   async getDailyReadingHours(date?: string): Promise<ApiResponse<DailyHourStats>> {
     const { data } = await this.client.get('/reading-progress/daily-hours', { params: { date } });
+    return data;
+  }
+
+  // ── Annual Report / Play Events ─────────────────────────────────────
+
+  async sendPlayEventsBatch(events: PlayEventInput[]): Promise<ApiResponse<PlayEventBatchResult>> {
+    const { data } = await this.client.post('/play-events/batch', { events });
+    return data;
+  }
+
+  async getPlayEventStats(days = 30): Promise<ApiResponse<PlayEventStats>> {
+    const { data } = await this.client.get('/play-events/stats', { params: { days } });
+    return data;
+  }
+
+  async getAnnualReport(
+    year: number,
+    options: AnnualReportQueryOptions = {},
+  ): Promise<ApiResponse<AnnualReport>> {
+    const params: Record<string, string | number> = {};
+    if (options.tzOffset !== undefined) params.tzOffset = options.tzOffset;
+    if (options.excludeDeviceNames?.length) {
+      params.excludeDeviceNames = options.excludeDeviceNames.join(',');
+    }
+    if (options.topLimit !== undefined) params.topLimit = options.topLimit;
+    const { data } = await this.client.get(`/annual-report/${year}`, { params });
     return data;
   }
 

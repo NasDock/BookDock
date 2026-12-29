@@ -4,6 +4,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import { initTauriBridge } from './desktop/tauriBridge';
 import { getDefaultApiBaseUrl, getSavedApiBaseUrl } from './utils/network';
+import { ensurePlayEventRecorder } from './utils/playEvents';
 
 // Initialize API Client for both Web and Desktop
 initApiClient({
@@ -12,6 +13,9 @@ initApiClient({
   ),
   getAuthToken: () => localStorage.getItem('bookdock_auth_token'),
 });
+
+// 年度报告埋点采集器（App 内单例队列 + 草稿恢复）
+ensurePlayEventRecorder();
 
 /**
  * 初始化 Tauri 桌面桥，必须在 React 渲染前完成：
