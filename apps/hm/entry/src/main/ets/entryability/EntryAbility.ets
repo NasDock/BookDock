@@ -5,6 +5,7 @@ import { PreferencesStore } from '../utils/PreferencesStore';
 import { FileHelper } from '../utils/FileHelper';
 import { ThemeStore } from '../theme/Theme';
 import { TTSPlayer } from '../player/TTSPlayer';
+import { ensurePlayEventRecorder, flushPlayEvents } from '../services/PlayEventRecorder';
 
 const DOMAIN = 0x0000;
 
@@ -25,6 +26,7 @@ export default class EntryAbility extends UIAbility {
     );
     // 后台播放基建:注入 UIAbilityContext,创建 AVSession 并按播放状态申请 AUDIO_PLAYBACK 长时任务
     TTSPlayer.shared().configure(this.context);
+    ensurePlayEventRecorder();
   }
 
   onDestroy(): void {
@@ -58,5 +60,6 @@ export default class EntryAbility extends UIAbility {
   onBackground(): void {
     // Ability has back to background
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onBackground');
+    flushPlayEvents();
   }
 }

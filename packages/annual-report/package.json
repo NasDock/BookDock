@@ -1,0 +1,17 @@
+{
+  "name": "@bookdock/annual-report",
+  "version": "0.0.80",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@bookdock/api-client": "workspace:*"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  }
+}

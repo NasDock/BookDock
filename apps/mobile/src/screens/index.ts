@@ -19,3 +19,4 @@ export { MemberPaymentSuccessScreen } from './MemberPaymentSuccessScreen';
 export { ScanLoginScreen } from './ScanLoginScreen';
 export { AdminUsersScreen } from './AdminUsersScreen';
 export { NotesScreen } from './NotesScreen';
+export { default as AnnualReportScreen } from './AnnualReportScreen';

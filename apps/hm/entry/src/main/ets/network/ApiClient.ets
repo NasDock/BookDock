@@ -6,6 +6,11 @@ import { util } from '@kit.ArkTS';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   AddBookToCollectionPayload,
+  AnnualReport,
+  AnnualReportQuery,
+  PlayEventBatchPayload,
+  PlayEventBatchResult,
+  PlayEventInput,
   AddFavoritePayload,
   ApiKey,
   ApiResponse,
@@ -632,6 +637,18 @@ export class ApiClient {
 
   async deleteHighlight(highlightId: string): Promise<ApiResponse<void>> {
     return this.request<void>(http.RequestMethod.DELETE, `/highlights/${highlightId}`);
+  }
+
+  // ─── Annual Report / Play Events ──────────────────────────────────
+
+  async sendPlayEventsBatch(events: PlayEventInput[]): Promise<ApiResponse<PlayEventBatchResult>> {
+    const payload: PlayEventBatchPayload = { events: events };
+    return this.request<PlayEventBatchResult>(http.RequestMethod.POST, '/play-events/batch', payload);
+  }
+
+  async getAnnualReport(year: number, tzOffset: number, topLimit: number = 20): Promise<ApiResponse<AnnualReport>> {
+    const q: AnnualReportQuery = { tzOffset: tzOffset, topLimit: topLimit };
+    return this.request<AnnualReport>(http.RequestMethod.GET, `/annual-report/${year}`, undefined, { query: q });
   }
 
   // ─── 原始 HTTP(给 ArrayBuffer 路径用) ─────────────────────────────

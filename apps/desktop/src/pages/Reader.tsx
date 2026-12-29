@@ -28,6 +28,7 @@ import React, {
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { isWindowsDesktop } from "../components/WindowTitleBar";
 import { useReadingTimer } from "../hooks/useReadingTimer";
+import { useReadingPlayEvent } from "../hooks/usePlayEventTracking";
 import { useAuthStore } from "../stores/authStore";
 import { useReaderStore } from "../stores/themeStore";
 import {
@@ -909,6 +910,16 @@ export default function Reader() {
 
   // ── Reading Timer ───────────────────────────────────────────────────────
   const { flushTimer } = useReadingTimer(id);
+
+  // ── 年度报告埋点（append-only 阅读段）────────────────────────────────────
+  const annualProgressPct = isPdf
+    ? pdfTotalPages > 0
+      ? Math.round((((currentChapter + 1) / pdfTotalPages) * 100))
+      : 0
+    : chapters.length > 0
+      ? Math.round(((currentChapter + 1) / chapters.length) * 100)
+      : 0;
+  useReadingPlayEvent(book, annualProgressPct, !!book);
 
   // ── Note & Highlight state ────────────────────────────────────────────
   const [showNoteModalState, setShowNoteModalState] = useState(false);

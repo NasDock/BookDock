@@ -22,6 +22,7 @@ import { AuthorDetailScreen } from "../screens/AuthorDetailScreen";
 import { NotesScreen } from "../screens/NotesScreen";
 import { SearchScreen } from "../screens/SearchScreen";
 import StatsScreen from "../screens/StatsScreen";
+import AnnualReportScreen from "../screens/AnnualReportScreen";
 import { useAuthStore, useTTSStore, useThemeStore } from "../stores";
 import { getTheme } from "../utils/theme";
 import { setNavigationBarAuto } from "../utils/navigationBar";
@@ -212,6 +213,11 @@ export function RootNavigator() {
             <Stack.Screen
               name="Stats"
               component={StatsScreen}
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="AnnualReport"
+              component={AnnualReportScreen}
               options={{ headerShown: false }}
             />
           </>

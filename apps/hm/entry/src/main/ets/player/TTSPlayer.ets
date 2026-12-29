@@ -17,6 +17,7 @@ import { avSession } from '@kit.AVSessionKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { common, wantAgent, WantAgent } from '@kit.AbilityKit';
 import { getApiClient } from '../network/ApiClient';
+import { playEventRecorder, flushPlayEvents, PlayEventTrackSnapshot } from '../services/PlayEventRecorder';
 import { Paragraph, SynthesizeParagraphResult, ApiResponse } from '../model/ApiModels';
 
 // ─── 常量（对齐 mobile TTS_CHUNK_MAX = 2500）───────────────────────────
@@ -596,6 +597,8 @@ export class TTSPlayer {
   // ─── 停止并清空队列（对齐 mobile TrackPlayer.reset）────────────────────
   public async stop(): Promise<void> {
     this.stopProgressTimer();
+    playEventRecorder.end('exit', this.playEventPercent());
+    flushPlayEvents();
     if (!this.avPlayer) {
       return;
     }
@@ -682,6 +685,9 @@ export class TTSPlayer {
         this.positionMs = this.avPlayer.currentTime;
         this.durationMs = this.avPlayer.duration;
         this.onProgressUpdate?.(this.positionMs, this.durationMs);
+        if (this.state === TTSPlayerState.PLAYING) {
+          playEventRecorder.tick(this.playEventPercent(), true);
+        }
       } catch {
         // 播放器已释放时静默
       }
@@ -696,8 +702,49 @@ export class TTSPlayer {
   }
 
   // ─── 状态变更通知 ────────────────────────────────────────────────────
+  private playEventPercent(): number {
+    if (this.totalParagraphs <= 0) {
+      return 0;
+    }
+    const pct: number = Math.round(((this.currentParagraphIndex + 1) / this.totalParagraphs) * 100);
+    return Math.max(0, Math.min(100, pct));
+  }
+
+  private playEventTrack(): PlayEventTrackSnapshot {
+    const track: PlayEventTrackSnapshot = {
+      trackId: this.currentBookId,
+      albumId: '',
+      artistId: '',
+      trackName: this.bookTitle,
+      artistName: '',
+      albumName: '',
+      trackType: 'AUDIOBOOK',
+      duration: 100,
+      cover: this.coverUrl
+    };
+    return track;
+  }
+
+  private syncPlayEventState(prev: TTSPlayerState, next: TTSPlayerState): void {
+    const pct: number = this.playEventPercent();
+    if (next === TTSPlayerState.PLAYING) {
+      if (prev === TTSPlayerState.PAUSED) {
+        playEventRecorder.resume(pct);
+      } else if (prev !== TTSPlayerState.PLAYING) {
+        playEventRecorder.start(this.playEventTrack(), pct);
+      }
+    } else if (next === TTSPlayerState.PAUSED) {
+      playEventRecorder.pause(pct);
+    } else if (next === TTSPlayerState.IDLE || next === TTSPlayerState.ERROR) {
+      playEventRecorder.end(next === TTSPlayerState.IDLE ? 'complete' : 'exit', pct);
+      flushPlayEvents();
+    }
+  }
+
   private setState(s: TTSPlayerState, errorMsg?: string): void {
+    const prev: TTSPlayerState = this.state;
     this.state = s;
+    this.syncPlayEventState(prev, s);
     if (s === TTSPlayerState.PLAYING) {
       this.startBackgroundTask();
     } else if (s === TTSPlayerState.PAUSED || s === TTSPlayerState.IDLE || s === TTSPlayerState.ERROR) {
@@ -715,6 +762,8 @@ export class TTSPlayer {
   // ─── 释放资源（页面销毁时调）──────────────────────────────────────────
   public async release(): Promise<void> {
     this.stopProgressTimer();
+    playEventRecorder.end('exit', this.playEventPercent());
+    flushPlayEvents();
     if (this.avPlayer) {
       try {
         await this.avPlayer.release();

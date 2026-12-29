@@ -13,6 +13,7 @@ import { autoSelectServer, getSavedApiBaseUrl, toApiBaseUrl } from './utils/netw
 import { setApiBaseUrl } from './services/api';
 import { setNavigationBarAuto } from './utils/navigationBar';
 import { getTheme } from './utils/theme';
+import { ensurePlayEventRecorder } from './utils/playEvents';
 
 // Keep splash screen visible while loading
 SplashScreen.preventAutoHideAsync();
@@ -23,6 +24,10 @@ const DEFAULT_API_BASE_URL = 'http://localhost:8088/api';
 const SPLASH_GUARD_MS = 3000;
 
 export default function App() {
+  useEffect(() => {
+    ensurePlayEventRecorder();
+  }, []);
+
   const actualTheme = useThemeStore((state) => state.actualTheme);
   const themeMode = useThemeStore((state) => state.theme);
   const setTheme = useThemeStore((state) => state.setTheme);
