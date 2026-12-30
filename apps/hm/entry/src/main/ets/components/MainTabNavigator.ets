@@ -11,6 +11,7 @@ import { TTSScreen } from '../screens/TTSScreen';
 import { TTSReaderScreen } from '../screens/TTSReaderScreen';
 import { SearchScreen } from '../screens/SearchScreen';
 import { StatsScreen } from '../screens/StatsScreen';
+import { AnnualReportScreen } from '../screens/AnnualReportScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { ApiTokensScreen } from '../screens/ApiTokensScreen';
 import { AdminUsersScreen } from '../screens/AdminUsersScreen';
@@ -112,7 +113,7 @@ export struct MainTabNavigator {
     }
 
     // 2. 仅在自带完整播控的听书页(TTS 详情页 / TTS阅读页)隐藏；其余页面(含阅读器/设置等)全局展示
-    const hideRoutes: string[] = [RouteName.TTS_SCREEN, RouteName.TTS_READER];
+    const hideRoutes: string[] = [RouteName.TTS_SCREEN, RouteName.TTS_READER, RouteName.ANNUAL_REPORT];
     if (hideRoutes.includes(top)) {
       this.showMiniPlayer = false;
       return;
@@ -177,6 +178,12 @@ export struct MainTabNavigator {
     } else if (name === RouteName.STATS) {
       NavDestination() {
         StatsScreen()
+      }
+      .hideTitleBar(true)
+      .backgroundColor(this.themeBg)
+    } else if (name === RouteName.ANNUAL_REPORT) {
+      NavDestination() {
+        AnnualReportScreen()
       }
       .hideTitleBar(true)
       .backgroundColor(this.themeBg)

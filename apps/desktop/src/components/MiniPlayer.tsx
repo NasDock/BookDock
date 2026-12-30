@@ -8,6 +8,7 @@ import { getTTSManager, type TTSManagerSnapshot } from "@bookdock/tts";
 import { Headphones, Pause, Play, X } from "lucide-react";
 import { useEffect, useState, type MouseEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { getCoverImageUrl } from "../utils/network";
 
 export default function MiniPlayer() {
   const manager = getTTSManager();
@@ -17,7 +18,11 @@ export default function MiniPlayer() {
     manager.getSnapshot(),
   );
 
+  const coverSrc = getCoverImageUrl(snap.context.coverUrl);
+  const [coverFailed, setCoverFailed] = useState(false);
+
   useEffect(() => manager.subscribe(setSnap), [manager]);
+  useEffect(() => setCoverFailed(false), [coverSrc]);
 
   // 听书页本身已有完整播放控制条，不重复展示
   if (/^\/book\/[^/]+\/tts(?:\/|$)/.test(location.pathname)) return null;
@@ -50,9 +55,18 @@ export default function MiniPlayer() {
         }}
       />
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-600 dark:bg-blue-900/40 dark:text-blue-300">
-          <Headphones className="h-4 w-4" />
-        </div>
+        {coverSrc && !coverFailed ? (
+          <img
+            src={coverSrc}
+            alt={bookTitle || "封面"}
+            onError={() => setCoverFailed(true)}
+            className="h-12 w-9 shrink-0 rounded-md border border-gray-200 object-cover shadow-sm dark:border-gray-600"
+          />
+        ) : (
+          <div className="flex h-12 w-9 shrink-0 items-center justify-center rounded-md bg-blue-50 text-blue-600 dark:bg-blue-900/40 dark:text-blue-300">
+            <Headphones className="h-4 w-4" />
+          </div>
+        )}
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium text-gray-900 dark:text-white">
             {bookTitle || "正在听书"}

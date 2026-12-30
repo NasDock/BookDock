@@ -834,6 +834,17 @@ export struct SettingsScreen {
             this.SettingRow({
               icon: AppIconKind.Book,
               iconText: '',
+              label: '年度阅读报告',
+              value: '',
+              showChevron: true,
+              onTap: (): void => {
+                pushRoute(RouteName.ANNUAL_REPORT);
+              }
+            })
+            this.RowDivider()
+            this.SettingRow({
+              icon: AppIconKind.Book,
+              iconText: '',
               label: '关于 BookDock',
               value: this.appVersion,
               showChevron: false

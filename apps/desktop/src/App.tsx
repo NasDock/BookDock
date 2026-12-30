@@ -43,6 +43,7 @@ import AuthorDetail from "./pages/AuthorDetail";
 import Settings from "./pages/Settings";
 import Notes from "./pages/Notes";
 import Stats from "./pages/Stats";
+import AnnualReport from "./pages/AnnualReport";
 
 // Stores
 import { useAuthStore, useThemeStore } from "./stores/authStore";
@@ -235,6 +236,7 @@ function AppLayout({
 
   // Hide global header on reader and login pages
   const isReaderPage = location.pathname.startsWith("/book/");
+  const isAnnualReportPage = location.pathname.startsWith("/annual-report");
   const isLoginPage =
     location.pathname === "/login" || location.pathname === "/member-login";
 
@@ -249,7 +251,7 @@ function AppLayout({
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
       {isWindows && <WindowTitleBar />}
-      {!isReaderPage && !isLoginPage && (
+      {!isReaderPage && !isLoginPage && !isAnnualReportPage && (
         <>
           {/* Desktop Header */}
           <header
@@ -460,7 +462,7 @@ function AppLayout({
       )}
       <main
         className={
-          isReaderPage || isLoginPage
+          isReaderPage || isLoginPage || isAnnualReportPage
             ? `${isWindows ? "h-[calc(100vh-2.25rem)]" : "h-screen"} flex flex-col`
             : "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-24"
         }
@@ -612,6 +614,14 @@ function AppRoutes() {
           element={
             <ProtectedRoute>
               <Stats />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/annual-report"
+          element={
+            <ProtectedRoute>
+              <AnnualReport />
             </ProtectedRoute>
           }
         />

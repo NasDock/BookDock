@@ -1,5 +1,14 @@
 import axios from 'axios';
 import type { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
+import type {
+  AnnualReport,
+  AnnualReportQueryOptions,
+  PlayEventBatchResult,
+  PlayEventInput,
+  PlayEventStats,
+} from './annual-report';
+
+export * from './annual-report';
 
 export interface ApiResponse<T = unknown> {
   success: boolean;
@@ -42,6 +51,23 @@ export interface Book {
   publisher?: string;
   language?: string;
   isbn?: string;
+}
+
+export interface BookLibraryStats {
+  total: number;
+  unread: number;
+  reading: number;
+  completed: number;
+}
+
+export interface PaginatedBooks {
+  books: Book[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  /** 当前用户全库阅读状态统计（不受筛选条件影响） */
+  stats?: BookLibraryStats;
 }
 
 export interface ApiKey {
@@ -378,7 +404,21 @@ class ApiClient {
   }
 
   // Book endpoints
-  async getBooks(params?: { page?: number; limit?: number; search?: string }): Promise<ApiResponse<{ books: Book[]; total: number; page: number; limit: number; totalPages: number }>> {
+  async getBooks(params?: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    /** 按作者模糊匹配 */
+    author?: string;
+    /** 按格式精确匹配（epub/pdf/mobi/...） */
+    format?: string;
+    language?: string;
+    /** createdAt / updatedAt / title / author / lastRead（或 addedAt） */
+    sortBy?: string;
+    order?: 'asc' | 'desc';
+    /** 仅本地书库分页：按当前用户阅读状态过滤 */
+    progress?: 'all' | 'unread' | 'reading' | 'completed';
+  }): Promise<ApiResponse<PaginatedBooks>> {
     const { data } = await this.client.get('/books', { params });
     return data;
   }
@@ -477,6 +517,32 @@ class ApiClient {
 
   async getDailyReadingHours(date?: string): Promise<ApiResponse<DailyHourStats>> {
     const { data } = await this.client.get('/reading-progress/daily-hours', { params: { date } });
+    return data;
+  }
+
+  // ── Annual Report / Play Events ─────────────────────────────────────
+
+  async sendPlayEventsBatch(events: PlayEventInput[]): Promise<ApiResponse<PlayEventBatchResult>> {
+    const { data } = await this.client.post('/play-events/batch', { events });
+    return data;
+  }
+
+  async getPlayEventStats(days = 30): Promise<ApiResponse<PlayEventStats>> {
+    const { data } = await this.client.get('/play-events/stats', { params: { days } });
+    return data;
+  }
+
+  async getAnnualReport(
+    year: number,
+    options: AnnualReportQueryOptions = {},
+  ): Promise<ApiResponse<AnnualReport>> {
+    const params: Record<string, string | number> = {};
+    if (options.tzOffset !== undefined) params.tzOffset = options.tzOffset;
+    if (options.excludeDeviceNames?.length) {
+      params.excludeDeviceNames = options.excludeDeviceNames.join(',');
+    }
+    if (options.topLimit !== undefined) params.topLimit = options.topLimit;
+    const { data } = await this.client.get(`/annual-report/${year}`, { params });
     return data;
   }
 

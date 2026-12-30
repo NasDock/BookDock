@@ -10,14 +10,16 @@ import {
   FolderOpen,
   LayoutGrid,
   List,
+  Loader2,
   PenLine,
   Search,
-  ArrowLeft,
 } from "lucide-react";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuthStore } from "../stores/authStore";
 import {
+  LIBRARY_PAGE_SIZE,
+  LibraryBookQuery,
   useLibraryStore,
 } from "../stores/libraryStore";
 import { getCoverImageUrl } from "../utils/network";
@@ -218,8 +220,21 @@ const BookListItem: React.FC<{ book: Book; onSelect: () => void }> = ({ book, on
 
 export default function Library() {
   const navigate = useNavigate();
-  const { books, isLoading, error, searchQuery, fetchBooks, setSearchQuery } =
-    useLibraryStore();
+  const {
+    searchQuery,
+    setSearchQuery,
+    // 书库页分页懒加载状态（独立于推荐页使用的全量 books）
+    libraryBooks,
+    libraryTotal,
+    libraryHasMore,
+    libraryLoading,
+    libraryLoadingMore,
+    libraryError,
+    libraryLoadMoreError,
+    libraryStats,
+    fetchLibraryBooks,
+    loadMoreLibraryBooks,
+  } = useLibraryStore();
   const { user } = useAuthStore();
 
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
@@ -241,6 +256,36 @@ export default function Library() {
   const [uploading, setUploading] = useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
+  const isLocalMode = selectedSourceId === "all";
+
+  // 本地书库查询条件（全部下推服务端：搜索/格式/进度筛选/排序）
+  const libraryQuery = useMemo<LibraryBookQuery>(
+    () => ({
+      search: searchQuery,
+      author: authorSearch,
+      format: filterFormat,
+      progress: filterProgress,
+      sortBy,
+      order: sortOrder,
+    }),
+    [searchQuery, authorSearch, filterFormat, filterProgress, sortBy, sortOrder],
+  );
+
+  // 条件变化时从第一页重新加载（文本输入做 300ms 防抖）
+  const libraryLoadedOnceRef = useRef(false);
+  useEffect(() => {
+    if (!isLocalMode) {
+      libraryLoadedOnceRef.current = false;
+      return;
+    }
+    const delay = libraryLoadedOnceRef.current ? 300 : 0;
+    libraryLoadedOnceRef.current = true;
+    const timer = setTimeout(() => {
+      void fetchLibraryBooks(libraryQuery);
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [isLocalMode, libraryQuery, fetchLibraryBooks]);
+
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -249,7 +294,7 @@ export default function Library() {
       const apiClient = getApiClient();
       const res = await apiClient.uploadBookFile(file);
       if (res.success) {
-        await fetchBooks();
+        await fetchLibraryBooks(libraryQuery);
       } else {
         alert("上传失败: " + (res.error || "未知错误"));
       }
@@ -354,21 +399,9 @@ export default function Library() {
     }
   }, [selectedSourceId, sources]);
 
-  // Merge local books with NAS books when viewing "all"
-  const allBooks = useMemo(() => {
-    if (selectedSourceId === "all") {
-      return [...books, ...nasBooks] as Book[];
-    }
-    return nasBooks as Book[];
-  }, [books, nasBooks, selectedSourceId]);
-
-  useEffect(() => {
-    fetchBooks();
-  }, [fetchBooks]);
-
-  // Filter, search and sort books
-  const filteredBooks = useMemo(() => {
-    let result = [...allBooks];
+  // NAS 源模式：目录一次性取回，在本地过滤/排序后分片渲染（每页 200 条）
+  const nasFilteredBooks = useMemo(() => {
+    let result = [...nasBooks];
 
     // Author search
     if (authorSearch.trim()) {
@@ -434,7 +467,7 @@ export default function Library() {
 
     return result;
   }, [
-    allBooks,
+    nasBooks,
     searchQuery,
     authorSearch,
     filterFormat,
@@ -442,6 +475,59 @@ export default function Library() {
     sortBy,
     sortOrder,
   ]);
+
+  // NAS 源模式按每页 200 条分片渲染，滚动到底部再追加
+  const [nasVisibleCount, setNasVisibleCount] = useState(LIBRARY_PAGE_SIZE);
+  useEffect(() => {
+    setNasVisibleCount(LIBRARY_PAGE_SIZE);
+  }, [nasFilteredBooks]);
+
+  const displayBooks = isLocalMode
+    ? libraryBooks
+    : nasFilteredBooks.slice(0, nasVisibleCount);
+  const displayTotal = isLocalMode ? libraryTotal : nasFilteredBooks.length;
+  const hasMore = isLocalMode
+    ? libraryHasMore
+    : nasVisibleCount < nasFilteredBooks.length;
+  const isInitialLoading = isLocalMode
+    ? libraryLoading && libraryBooks.length === 0
+    : sourcesLoading;
+  const isLoadingMore = isLocalMode ? libraryLoadingMore : false;
+  const pageError = isLocalMode ? libraryError : null;
+  const loadMoreError = isLocalMode ? libraryLoadMoreError : null;
+
+  const loadMore = useCallback(() => {
+    if (isInitialLoading || isLoadingMore || !hasMore) return;
+    if (isLocalMode) {
+      void loadMoreLibraryBooks();
+    } else {
+      setNasVisibleCount((count) => count + LIBRARY_PAGE_SIZE);
+    }
+  }, [
+    isInitialLoading,
+    isLoadingMore,
+    hasMore,
+    isLocalMode,
+    loadMoreLibraryBooks,
+  ]);
+
+  // 触底自动加载：哨兵元素进入视口（提前 400px）即加载下一页
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !hasMore) return;
+    if (typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          loadMore();
+        }
+      },
+      { rootMargin: "400px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, loadMore, displayBooks.length]);
 
   // recentlyRead and inProgress moved to Recommend page
 
@@ -458,33 +544,39 @@ export default function Library() {
     setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"));
   };
 
-  if (error) {
+  if (pageError && displayBooks.length === 0 && !libraryLoading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px]">
-        <div className="text-red-500 text-lg mb-4">{error}</div>
-        <Button onClick={() => fetchBooks()}>重试</Button>
+        <div className="text-red-500 text-lg mb-4">{pageError}</div>
+        <Button onClick={() => fetchLibraryBooks(libraryQuery)}>重试</Button>
       </div>
     );
   }
 
-  const isAnyLoading =
-    isLoading || (selectedSourceId !== "all" && sourcesLoading);
-
-  // Stats
-  const stats = useMemo(() => {
-    const total = allBooks.length;
-    const unread = allBooks.filter(
+  // Stats：本地模式用服务端返回的全库阅读状态统计；NAS 源模式在客户端计算
+  const nasStats = useMemo(() => {
+    const total = nasBooks.length;
+    const unread = nasBooks.filter(
       (b) => !b.readingProgress || b.readingProgress === 0,
     ).length;
-    const reading = allBooks.filter(
+    const reading = nasBooks.filter(
       (b) =>
         b.readingProgress && b.readingProgress > 0 && b.readingProgress < 100,
     ).length;
-    const completed = allBooks.filter(
+    const completed = nasBooks.filter(
       (b) => b.readingProgress && b.readingProgress >= 100,
     ).length;
     return { total, unread, reading, completed };
-  }, [allBooks]);
+  }, [nasBooks]);
+
+  const stats = isLocalMode
+    ? (libraryStats ?? {
+        total: libraryTotal,
+        unread: 0,
+        reading: 0,
+        completed: 0,
+      })
+    : nasStats;
 
   return (
     <div className="space-y-8">
@@ -661,11 +753,16 @@ export default function Library() {
         <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-4">
           <BookOpen className="w-5 h-5 inline mr-1" /> 全部书籍
           <span className="text-sm font-normal text-gray-400 ml-2">
-            ({filteredBooks.length} 本)
+            ({displayTotal} 本)
           </span>
+          {isLocalMode && libraryLoading && displayBooks.length > 0 && (
+            <span className="text-xs font-normal text-gray-400 ml-2 inline-flex items-center gap-1 align-middle">
+              <Loader2 className="w-3 h-3 animate-spin" /> 加载中
+            </span>
+          )}
         </h2>
 
-        {isAnyLoading ? (
+        {isInitialLoading ? (
           <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-4">
             {Array.from({ length: 12 }).map((_, i) => (
               <div key={i} className="animate-pulse">
@@ -675,7 +772,7 @@ export default function Library() {
               </div>
             ))}
           </div>
-        ) : filteredBooks.length === 0 ? (
+        ) : displayBooks.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16">
             <div className="mb-4 flex justify-center">
               <BookOpen className="w-16 h-16 text-gray-400" />
@@ -684,14 +781,14 @@ export default function Library() {
               暂无书籍
             </h3>
             <p className="text-gray-500 dark:text-gray-400 mt-2">
-              {allBooks.length === 0
+              {stats.total === 0
                 ? "点击上方按钮添加您的第一本书，或在管理面板配置 NAS 书源"
                 : "没有找到符合条件的书籍"}
             </p>
           </div>
         ) : viewMode === "grid" ? (
           <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-4">
-            {filteredBooks.map((book) => (
+            {displayBooks.map((book) => (
               <BookCard
                 key={book.id}
                 book={book}
@@ -701,9 +798,51 @@ export default function Library() {
           </div>
         ) : (
           <div className="divide-y divide-gray-100 dark:divide-gray-800">
-            {filteredBooks.map((book) => (
+            {displayBooks.map((book) => (
               <BookListItem key={book.id} book={book} onSelect={() => handleBookSelect(book)} />
             ))}
+          </div>
+        )}
+
+        {/* 触底加载哨兵：滚动到底部自动加载下一页（每页 200 条） */}
+        {displayBooks.length > 0 && (
+          <div
+            ref={sentinelRef}
+            className="flex flex-col items-center justify-center gap-2 py-8 text-sm text-gray-400 dark:text-gray-500"
+          >
+            {isLoadingMore ? (
+              <span className="flex items-center gap-2">
+                <Loader2 className="w-4 h-4 animate-spin" /> 加载中...
+              </span>
+            ) : loadMoreError ? (
+              <button
+                type="button"
+                onClick={loadMore}
+                className="text-red-500 hover:underline"
+                title={loadMoreError}
+              >
+                加载更多失败，点击重试
+              </button>
+            ) : pageError ? (
+              <button
+                type="button"
+                onClick={() => fetchLibraryBooks(libraryQuery)}
+                className="text-red-500 hover:underline"
+                title={pageError}
+              >
+                刷新失败，点击重试
+              </button>
+            ) : hasMore ? (
+              <button
+                type="button"
+                onClick={loadMore}
+                className="hover:text-blue-500 hover:underline"
+              >
+                加载更多（已显示 {displayBooks.length} / {displayTotal} 本）
+              </button>
+            ) : (
+              <span>已加载全部 {displayTotal} 本</span>
+            )}
           </div>
         )}
       </section>

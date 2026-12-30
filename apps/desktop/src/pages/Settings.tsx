@@ -1053,6 +1053,12 @@ export default function Settings() {
             </p>
             <p>版本 {import.meta.env.VITE_APP_VERSION || "0.0.0"}</p>
             <p>专为 NAS 用户打造的电子书阅读器</p>
+            <button
+              onClick={() => navigate("/annual-report")}
+              className="mt-3 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+            >
+              <BookOpen className="w-4 h-4" /> 查看年度阅读报告
+            </button>
           </div>
         </CardContent>
       </Card>

@@ -38,6 +38,7 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
       '@bookdock/ui': path.resolve(__dirname, '../../packages/ui/src'),
       '@bookdock/api-client': path.resolve(__dirname, '../../packages/api-client/src'),
+      '@bookdock/annual-report': path.resolve(__dirname, '../../packages/annual-report/src'),
       '@bookdock/ebook-reader': path.resolve(__dirname, '../../packages/ebook-reader/src'),
       '@bookdock/tts': path.resolve(__dirname, '../../packages/tts/src'),
       '@bookdock/auth': path.resolve(__dirname, '../../packages/auth/src'),

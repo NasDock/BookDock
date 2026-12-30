@@ -29,6 +29,7 @@ export class RouteName {
   static readonly NOTES = 'Notes';
   static readonly STATS = 'Stats';
   static readonly SEARCH = 'Search';
+  static readonly ANNUAL_REPORT = 'AnnualReport';
 }
 
 // ─── 入参类型 ───────────────────────────────────────────────────
@@ -97,7 +98,8 @@ export const ROUTE_CONFIG: RouteConfig[] = [
   { name: RouteName.SEARCH, showHeader: true, title: '搜索' },
   // 合集 / 笔记
   { name: RouteName.COLLECTION_DETAIL, showHeader: false },
-  { name: RouteName.NOTES, showHeader: false }
+  { name: RouteName.NOTES, showHeader: false },
+  { name: RouteName.ANNUAL_REPORT, showHeader: false }
 ];
 
 export function getRouteConfig(name: string): RouteConfig | undefined {

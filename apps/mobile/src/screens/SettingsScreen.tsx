@@ -316,6 +316,11 @@ export function SettingsScreen() {
             <Text style={styles.rowValueText}>0 GB</Text>
           )}
           <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
+          {renderRow('bar-chart-outline', '年度阅读报告',
+            <Ionicons name="chevron-forward" size={18} color={theme.colors.textSecondary} />,
+            () => navigation.navigate('AnnualReport')
+          )}
+          <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
           {renderRow('information-circle-outline', '关于 BookDock',
             <Text style={styles.rowValueText}>{require('../../package.json').version}</Text>
           )}

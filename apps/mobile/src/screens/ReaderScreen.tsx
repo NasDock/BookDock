@@ -28,6 +28,7 @@ import { useReaderStore, useThemeStore, useLibraryStore, useAuthStore } from '..
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getTheme, spacing, fontSizes, borderRadius } from '../utils/theme';
 import { setNavigationBarAuto } from '../utils/navigationBar';
+import { useReadingPlayEvent } from '../hooks/usePlayEventTracking';
 import { FONT_OPTIONS, READER_THEMES } from '../utils/readerConfig';
 import { getApiClient } from '@bookdock/api-client';
 import type { ReaderPosition } from '@bookdock/ebook-reader';
@@ -1177,6 +1178,7 @@ export function ReaderScreen() {
   const [chapters, setChapters] = useState<Array<{ index: number; title: string }>>([]);
   const [currentChapter, setCurrentChapter] = useState(0);
   const [readingProgress, setReadingProgress] = useState(book.readingProgress ?? 0);
+  useReadingPlayEvent(book, readingProgress, true);
   const [pdfTotalPages, setPdfTotalPages] = useState(0);
   const [pdfCurrentPage, setPdfCurrentPage] = useState(1);
   const [pdfOutline, setPdfOutline] = useState<Array<{ title: string; page: number }>>([]);
