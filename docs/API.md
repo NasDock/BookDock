@@ -723,6 +723,8 @@ WS /ws/tts?token=<JWT>
 - `mp3-segments`（React Native 移动端）：服务端按短句推送独立完整 MP3，
   每段前有 `{"type":"segment","id":"job-1","seq":0,"total":3,"bytes":12345}`，
   紧跟一帧 binary MP3，客户端可逐段落盘并加入播放队列。
+  为降低首音延迟，**首段默认切短至 ≤24 字**（约 4–6 秒音频，优先在标点处切开；
+  可用环境变量 `TTS_WS_FIRST_SEGMENT_CHARS` 调整），其余段仍 ≤120 字。
 
 取消当前任务：`{"type":"cancel","id":"job-1"}`（发送新的 `start` 也会自动取消旧任务）。
 

@@ -217,20 +217,56 @@ DEFAULT_WS_VOICES = {
     "mi": "mi-xiaoyou-female",
 }
 SEGMENT_MAX_CHARS = 120
+# 首段刻意切短（约 5-6 秒音频），让移动端首段 MP3 尽快到达开始播放；
+# 后续段仍用 SEGMENT_MAX_CHARS。可用 TTS_WS_FIRST_SEGMENT_CHARS 覆盖。
+SEGMENT_FIRST_MAX_CHARS = int(os.environ.get("TTS_WS_FIRST_SEGMENT_CHARS", "24"))
+# 首段尽量在这些边界处切开（全角/半角标点、换行、空格）。
+_FIRST_SEGMENT_BOUNDARIES = "。！？!?；;，,、：:）)】」』\n \t"
 
 
-def split_text_segments(text: str, max_len: int = SEGMENT_MAX_CHARS) -> list[str]:
+def _split_first_segment(text: str, first_max: int) -> tuple[str, str]:
+    """取首段：长度不超过 first_max，优先在最靠近 first_max 的标点/空白处切开，
+    找不到边界时硬切；至少保留一半长度避免首段过短导致后续缓冲不足。"""
+    if len(text) <= first_max:
+        return text, ""
+    floor = max(1, first_max // 2)
+    cut = -1
+    for i in range(first_max, floor - 1, -1):
+        if text[i - 1] in _FIRST_SEGMENT_BOUNDARIES:
+            cut = i
+            break
+    if cut <= 0:
+        cut = first_max
+    return text[:cut].strip(), text[cut:].strip()
+
+
+def split_text_segments(
+    text: str,
+    max_len: int = SEGMENT_MAX_CHARS,
+    first_max_len: Optional[int] = None,
+) -> list[str]:
     """Split text into short sentence-level segments for mp3-segments mode.
 
     Each segment is synthesized independently and returned as a complete,
     self-contained MP3 file so clients without PCM/WebAudio support (e.g.
     React Native TrackPlayer) can queue and play them as they arrive.
+
+    When ``first_max_len`` is given, the first segment is capped to that many
+    characters (cut at a nearby punctuation/space boundary when possible) so
+    first-audio latency stays low; remaining text uses ``max_len``.
     """
     text = text.strip()
     if not text:
         return []
-    sentences = [s.strip() for s in re.split(r"(?<=[。！？!?；;\n])", text) if s.strip()]
     out: list[str] = []
+    if first_max_len and first_max_len > 0 and len(text) > first_max_len:
+        head, tail = _split_first_segment(text, min(first_max_len, max_len))
+        if head:
+            out.append(head)
+        text = tail
+        if not text:
+            return out
+    sentences = [s.strip() for s in re.split(r"(?<=[。！？!?；;\n])", text) if s.strip()]
     buf = ""
     for sentence in sentences:
         if len(sentence) > max_len:
@@ -260,6 +296,13 @@ def split_text_segments(text: str, max_len: int = SEGMENT_MAX_CHARS) -> list[str
     if buf:
         out.append(buf)
     return [s for s in out if s]
+
+
+def split_ws_segments(text: str) -> list[str]:
+    """mp3-segments 任务的实际分段：首段更短以降低首音延迟，后续段沿用上限。"""
+    return split_text_segments(
+        text, max_len=SEGMENT_MAX_CHARS, first_max_len=SEGMENT_FIRST_MAX_CHARS
+    )
 
 
 def _clamp_float(value, default: float, low: float, high: float) -> float:
@@ -322,7 +365,7 @@ async def _run_ws_job(send_json, send_bytes, msg: dict) -> None:
     started = time.time()
     try:
         if fmt == "mp3-segments":
-            segments = split_text_segments(text)
+            segments = split_ws_segments(text)
             await send_json(
                 {
                     "type": "start",
