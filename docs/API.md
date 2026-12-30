@@ -255,6 +255,7 @@ GET /api/books
 | `progress` | string | `all` | 当前用户阅读状态（all/unread/reading/completed） |
 | `sortBy` | string | `createdAt` | 排序字段（createdAt/updatedAt/title/author/lastRead，`addedAt` 为 `createdAt` 别名） |
 | `order` | string | `desc` | 排序方向（asc/desc） |
+| `fields` | string | `full` | 响应字段粒度：`full` 完整字段；`summary` 书库列表精简字段（省略 `description` / `metadata` 等大字段） |
 
 > 返回体为 `{ books, total, page, limit, totalPages, stats? }`；`stats`（`{ total, unread, reading, completed }`）仅在 `page=1` 时返回，是当前用户全库阅读状态统计（不受筛选条件影响），供书库页头部展示。
 
@@ -688,6 +689,56 @@ GET /api/tts/jobs/:jobId
 ```
 
 > status: `pending` | `processing` | `completed` | `failed`
+
+---
+
+### 实时 TTS 流（WebSocket）
+
+```
+WS /ws/tts?token=<JWT>
+```
+
+鉴权：query 参数 `token`（JWT）或 `Authorization: Bearer <JWT>`；未通过返回 HTTP 401。
+
+客户端 → 服务端（JSON 文本帧）：
+
+```json
+{
+  "type": "start",
+  "id": "job-1",
+  "text": "要朗读的段落文本",
+  "provider": "edge",
+  "voice": "zh-CN-YunyangNeural",
+  "rate": 1.0,
+  "pitch": 1.0,
+  "volume": 1.0,
+  "format": "pcm"
+}
+```
+
+`format` 支持：
+
+- `pcm`（默认，桌面 Web / Tauri / 鸿蒙）：服务端按句边合成边解码为 PCM
+  `s16le`、单声道、24000Hz，binary 帧持续推送；首帧到达即可播放。
+- `mp3-segments`（React Native 移动端）：服务端按短句推送独立完整 MP3，
+  每段前有 `{"type":"segment","id":"job-1","seq":0,"total":3,"bytes":12345}`，
+  紧跟一帧 binary MP3，客户端可逐段落盘并加入播放队列。
+
+取消当前任务：`{"type":"cancel","id":"job-1"}`（发送新的 `start` 也会自动取消旧任务）。
+
+服务端 → 客户端：
+
+```json
+{"type":"start","id":"job-1","format":"pcm","sampleRate":24000,"channels":1,"encoding":"s16le","provider":"edge","voice":"zh-CN-YunyangNeural"}
+```
+（随后为多帧 binary PCM / MP3）
+```json
+{"type":"end","id":"job-1","format":"pcm","bytes":213120,"durationMs":4440}
+```
+错误：`{"type":"error","id":"job-1","message":"..."}`；被取消：`{"type":"cancelled","id":"job-1"}`。
+
+说明：实时流不经过 REST 的磁盘 MP3 缓存（`POST /api/tts/synthesize` 仍保留用于音色试听与降级）；
+每段结束会按实际音频时长计入用户当月 TTS 用量。
 
 ---
 

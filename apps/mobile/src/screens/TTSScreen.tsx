@@ -44,7 +44,12 @@ import TrackPlayer, {
 } from "react-native-track-player";
 import type { RootStackParamList } from "../navigation/types";
 import { getCoverImageUrl } from "../services/api";
-import { clearPrefetchCache } from "../services/ttsAudio";
+import {
+  clearPrefetchCache,
+  isTtsStreamCancelled,
+  playParagraphStreamingWithFallback,
+  stopActiveTtsStream,
+} from "../services/ttsAudio";
 import { useTtsPlayEvent } from "../hooks/usePlayEventTracking";
 import { useTTSStore, useThemeStore } from "../stores";
 import {
@@ -984,58 +989,30 @@ export function TTSScreen() {
       setParagraphProgress(0);
       const startOffsetMs = resumeOffsetMs;
       setResumeOffsetMs(0);
-      prefetchParagraph(idx + 1);
 
       try {
-        const uris = await synthesizeParagraph(idx);
-        if (uris.length === 0) return;
-
-        // Build tracks for RNTP - current paragraph + next paragraph (if available)
         const coverUri = getCoverImageUrl(book.coverUrl);
-        const tracks = uris.map((uri, i) => ({
-          id: `${paragraphs[idx].id}-${i}`,
-          url: uri,
-          title: `${book.title} - ${chapterTitle}`,
-          artist: book.author || "未知作者",
-          artwork: coverUri,
-          duration: 0,
-        }));
-
-        // Pre-synthesize next paragraph and add to queue if available
-        const nextIdx = idx + 1;
-        let nextTracks: any[] = [];
-        if (nextIdx < paragraphs.length) {
-          try {
-            const nextUris = await synthesizeParagraph(nextIdx);
-            if (nextUris.length > 0) {
-              nextTracks = nextUris.map((uri, i) => ({
-                id: `${paragraphs[nextIdx].id}-${i}`,
-                url: uri,
-                title: `${book.title} - ${chapterTitle}`,
-                artist: book.author || "未知作者",
-                artwork: coverUri,
-                duration: 0,
-              }));
-            }
-          } catch (e) {
-            console.warn(
-              "[TTSScreen] Pre-synthesize next paragraph failed:",
-              e,
-            );
-          }
-        }
-
-        await TrackPlayer.reset();
-        await TrackPlayer.add([...tracks, ...nextTracks]);
-        if (startOffsetMs > 0) {
-          await TrackPlayer.seekTo(startOffsetMs / 1000);
-        }
-        await TrackPlayer.play();
+        // 实时 TTS：WebSocket 推送短句 MP3 分段，首段到达即播放，
+        // 后续分段自动追加到 TrackPlayer 队列；连接失败时自动回退 REST。
+        await playParagraphStreamingWithFallback(
+          book.id,
+          paragraphs[idx],
+          providerRef.current || "edge",
+          voiceIdRef.current || DEFAULT_TTS_VOICE_ID,
+          {
+            id: paragraphs[idx].id,
+            title: `${book.title} - ${chapterTitle}`,
+            artist: book.author || "未知作者",
+            artwork: coverUri,
+          },
+          startOffsetMs,
+        );
         ttsStore.setState("playing");
         ttsStore.setCurrentBook(book.id, idx, paragraphs.length);
         // 每次真正开始播放新段落时落库，覆盖自动续播/跳段/切章等路径
         void persistProgress(idx, Math.round(startOffsetMs));
       } catch (e) {
+        if (isTtsStreamCancelled(e)) return;
         console.error("TTS paragraph error", e);
         ttsStore.setState("idle");
         Alert.alert("TTS 错误", (e as Error).message || "语音合成失败");
@@ -1045,10 +1022,9 @@ export function TTSScreen() {
       book.id,
       book.title,
       book.author,
+      book.coverUrl,
       chapterTitle,
       paragraphs,
-      prefetchParagraph,
-      synthesizeParagraph,
       resumeOffsetMs,
       ttsStore,
       persistProgress,
@@ -1088,6 +1064,7 @@ export function TTSScreen() {
 
   const handleStop = useCallback(async () => {
     await persistProgress(currentParagraph, Math.round(progress.position * 1000));
+    stopActiveTtsStream();
     await TrackPlayer.pause();
     await TrackPlayer.reset();
     ttsStore.setState("idle");
@@ -1129,6 +1106,7 @@ export function TTSScreen() {
     async (ci: number) => {
       if (ci === chapterIndex) return;
       await persistProgress(currentParagraph, Math.round(progress.position * 1000));
+      stopActiveTtsStream();
       await TrackPlayer.pause();
       await TrackPlayer.reset();
       ttsStore.setState("idle");
@@ -1170,6 +1148,7 @@ export function TTSScreen() {
       applyTtsSelection(providerRef.current || "edge", voice.id, voicesRef.current);
       prefetchedRef.current.clear();
       clearPrefetchCache();
+      stopActiveTtsStream();
       try {
         await TrackPlayer.pause();
         await TrackPlayer.reset();
@@ -1197,6 +1176,7 @@ export function TTSScreen() {
       const wasActive = wasPlaying || live.state === "paused";
       prefetchedRef.current.clear();
       clearPrefetchCache();
+      stopActiveTtsStream();
       try {
         await TrackPlayer.pause();
         await TrackPlayer.reset();

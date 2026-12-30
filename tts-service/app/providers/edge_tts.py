@@ -274,6 +274,33 @@ class EdgeTTSProvider(TTSProvider):
         volume: float = 1.0,
         audio_format: str = "mp3",
     ) -> bytes:
+        chunks: list[bytes] = []
+        async for data in self.synthesize_stream(
+            text, voice, rate=rate, pitch=pitch, volume=volume, audio_format=audio_format
+        ):
+            chunks.append(data)
+        if not chunks:
+            raise ProviderError(
+                "Edge TTS returned no audio", status_code=502, provider=self.name
+            )
+        return b"".join(chunks)
+
+    async def synthesize_stream(
+        self,
+        text: str,
+        voice: str,
+        *,
+        rate: float = 1.0,
+        pitch: float = 1.0,
+        volume: float = 1.0,
+        audio_format: str = "mp3",
+    ):
+        """Yield MP3 bytes as soon as Edge TTS sends them.
+
+        edge-tts only outputs mp3. Audio chunks are yielded incrementally so
+        upper layers (e.g. the PCM WebSocket stream) can start playback before
+        the whole paragraph has been synthesized.
+        """
         if not text or not text.strip():
             raise ProviderError("text is empty", status_code=400, provider=self.name)
 
@@ -284,7 +311,6 @@ class EdgeTTSProvider(TTSProvider):
                 "edge-tts package not installed", status_code=500, provider=self.name
             ) from exc
 
-        # edge-tts only outputs mp3. Ignore requested format mismatch.
         communicate = edge_tts.Communicate(
             text,
             voice=voice,
@@ -293,19 +319,20 @@ class EdgeTTSProvider(TTSProvider):
             volume=_to_volume_str(volume),
         )
 
-        chunks: list[bytes] = []
+        received = False
         try:
             async for chunk in communicate.stream():
                 if chunk["type"] == "audio":
-                    chunks.append(chunk["data"])
+                    data = chunk["data"]
+                    if data:
+                        received = True
+                        yield data
         except Exception as exc:
             raise ProviderError(
                 f"Edge TTS synthesis failed: {exc}", status_code=502, provider=self.name
             ) from exc
 
-        if not chunks:
+        if not received:
             raise ProviderError(
                 "Edge TTS returned no audio", status_code=502, provider=self.name
             )
-
-        return b"".join(chunks)

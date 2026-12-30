@@ -5,11 +5,12 @@ import { MembershipModule } from '../membership/membership.module';
 import { TtsQuotaGuard } from './tts-quota.guard';
 import { TtsController } from './tts.controller';
 import { TtsService } from './tts.service';
+import { TtsStreamGateway } from './tts-stream.gateway';
 
 @Module({
   imports: [DatabaseModule, AuthModule, MembershipModule],
   controllers: [TtsController],
-  providers: [TtsService, TtsQuotaGuard],
+  providers: [TtsService, TtsQuotaGuard, TtsStreamGateway],
   exports: [TtsService],
 })
 export class TtsModule {}

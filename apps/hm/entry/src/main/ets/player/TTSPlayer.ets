@@ -1,77 +1,28 @@
-// [API 23+] player/TTSPlayer.ets — TTS 音频播放服务，对齐 mobile ttsAudio.ts + TTSScreen 播放链路
-// 核心职责：
-//   1. 封装 media.AVPlayer：状态机监听、url 切换、play/pause/seekTo/setPlaybackSpeed
-//   2. 分块合成：splitForTts(TTS_CHUNK_MAX=2500) + 预取缓存 Map（chunkParaId 用 p_${index} / p_${index}#${i}）
-//   3. 队列播放：当前段 tracks + 下一段 nextTracks，completed 自动切下一段
-//   4. 进度回调：onProgressUpdate(positionMs, durationMs) → TTSScreen 更新 paragraphProgress / persistProgress
+// [API 23+] player/TTSPlayer.ets — 实时 WebSocket PCM TTS 播放服务
+// 核心链路：
+//   1. 通过 @kit.NetworkKit webSocket 连接服务端 /ws/tts?token=JWT
+//   2. 发送 start 指令，接收二进制 PCM（s16le / 单声道 / 24kHz）流
+//   3. 通过 @kit.AudioKit AudioRenderer 的 writeData 回调实时喂入 PCM，边收边播
+//   4. 当前段 end 到达后立即在同一连接上预取下一段，实现段间无缝连续播放
+//   5. 保留 AVSession、后台长时任务、播放事件上报、进度回调等对外能力
 //
-// mobile → hm 关键差异：
-//   - mobile 用 Paragraph.id 做 chunk key；hm ApiModels.Paragraph 只有 index/text/duration → 用 p_${index}
-//   - mobile TrackPlayer 是全局队列；hm 用单个 AVPlayer + 手动维护队列索引
-//   - mobile seekTo 单位秒；hm AVPlayer.seekTo 单位毫秒
-//   - mobile setRate 0.5-2.0；hm setPlaybackSpeed 枚举 PlaybackSpeed { SPEED_FORWARD_0_50_X ... SPEED_FORWARD_2_00_X }
+// 对外 API 与旧 AVPlayer 版本保持一致，TTSScreen / TTSMiniPlayer 无需改动调用方式。
 
-import { media } from '@kit.MediaKit';
+import { webSocket } from '@kit.NetworkKit';
 import { audio } from '@kit.AudioKit';
 import { avSession } from '@kit.AVSessionKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { common, wantAgent, WantAgent } from '@kit.AbilityKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { getApiClient } from '../network/ApiClient';
+import { getAuthToken } from '../store/AuthStore';
 import { playEventRecorder, flushPlayEvents, PlayEventTrackSnapshot } from '../services/PlayEventRecorder';
-import { Paragraph, SynthesizeParagraphResult, ApiResponse } from '../model/ApiModels';
+import { Paragraph } from '../model/ApiModels';
 
-// ─── 常量（对齐 mobile TTS_CHUNK_MAX = 2500）───────────────────────────
-const TTS_CHUNK_MAX: number = 2500;
-
-// ─── 分块算法（1:1 对齐 mobile splitForTts）─────────────────────────────
-function splitForTts(text: string, maxLen: number): string[] {
-  if (!text) {
-    return [];
-  }
-  if (text.length <= maxLen) {
-    return [text];
-  }
-  const chunks: string[] = [];
-  let start: number = 0;
-  while (start < text.length) {
-    let end: number = Math.min(start + maxLen, text.length);
-    if (end < text.length) {
-      const breakChars: string[] = ['，', '。', '！', '？', '；', '、', ' ', '\n'];
-      let found: boolean = false;
-      for (let i: number = end - 1; i > start; i--) {
-        if (breakChars.includes(text[i])) {
-          end = i + 1;
-          found = true;
-          break;
-        }
-      }
-      if (!found) {
-        for (let i: number = end - 1; i > start; i--) {
-          const ch: string = text[i];
-          if (/[a-zA-Z0-9]/.test(ch)) {
-            end = i + 1;
-            found = true;
-            break;
-          }
-        }
-      }
-      if (!found) {
-        end = start + maxLen;
-      }
-    }
-    chunks.push(text.slice(start, end).trim());
-    start = end;
-  }
-  return chunks;
-}
-
-// ─── 拼接音频 URL（对齐 mobile resolveAudioUrl）──────────────────────────
-function resolveAudioUrl(url: string): string {
-  if (url.startsWith('http')) {
-    return url;
-  }
-  return `${getApiClient().serverBaseURL}${url}`;
-}
+// ─── 音频格式常量（与 tts-service PCM 输出一致）──────────────────────────
+const PCM_SAMPLE_RATE: number = 24000;
+const PCM_CHANNELS: number = 1;
+const PCM_BYTES_PER_SECOND: number = PCM_SAMPLE_RATE * PCM_CHANNELS * 2; // 48000
 
 // ─── 播放状态枚举（对齐 mobile ttsStore state）──────────────────────────
 export enum TTSPlayerState {
@@ -87,48 +38,86 @@ export type TTSProgressCallback = (positionMs: number, durationMs: number) => vo
 export type TTSParagraphChangeCallback = (newIndex: number) => void;
 export type TTSStateChangeCallback = (state: TTSPlayerState, errorMsg?: string) => void;
 
-// ─── TTS 播放器单例（@Observed 供 UI 订阅状态）──────────────────────────
+// ─── WebSocket 控制消息 ──────────────────────────────────────────────────
+interface WsMessage {
+  type: string;
+  id?: string;
+  format?: string;
+  sampleRate?: number;
+  channels?: number;
+  encoding?: string;
+  bytes?: number;
+  durationMs?: number;
+  message?: string;
+  provider?: string;
+  voice?: string;
+}
+
+interface WsStartPayload {
+  type: string;
+  id: string;
+  text: string;
+  provider: string;
+  voice: string;
+  rate: number;
+  pitch: number;
+  volume: number;
+  format: string;
+}
+
+// 单段 PCM 流任务：字节区间按“可听 PCM 字节”累计，用于进度/段落归属计算。
+interface PcmJob {
+  id: string;
+  paragraphIndex: number;
+  text: string;
+  offsetMs: number;
+  skipBytes: number;
+  startCumulativeBytes: number; // -1 表示尚未收到可听数据
+  endCumulativeBytes: number;
+  totalBytes: number;
+  durationMs: number;
+  ended: boolean;
+}
+
+// ─── TTS 播放器单例（@Observed 供 UI 订阅状态）────────────────────────────
 @Observed
 export class TTSPlayer {
   private static instance: TTSPlayer | null = null;
 
-  // ─── 播放器核心 ───────────────────────────────────────────────────
-  private avPlayer: media.AVPlayer | null = null;
-  private queue: string[] = [];           // 当前段 + 下一段的所有 chunk URL
-  private queueIndex: number = 0;         // 当前播到队列第几个
-  private currentParagraphIndex: number = 0; // 当前段落在 paragraphs 中的索引
-  private paragraphChunkStart: number[] = []; // 每段第一个 chunk 在 queue 中的起始索引
-  // 与 paragraphChunkStart 一一对应的绝对段落索引。
-  // 从中间段起播时 paragraphChunkStart 只有 [0],队列段序号 ≠ 真实段落索引,必须单独记录。
-  private paragraphChunkIndices: number[] = [];
-  // in-flight 合成任务:预取与"队列播空后续播"可能同时触发同一段,复用同一个 Promise 避免重复合成/重复入队
-  private enqueueTasks: Map<number, Promise<void>> = new Map();
+  // ─── 流式播放状态 ───────────────────────────────────────────────────
+  private ws: webSocket.WebSocket | null = null;
+  private renderer: audio.AudioRenderer | null = null;
+  private rendererPaused: boolean = false;
+  private pcmQueue: ArrayBuffer[] = [];
+  private pcmHeadOffset: number = 0;
+  private enqueuedAudibleBytes: number = 0;
+  private playedBytes: number = 0;
+  private silenceFrames: number = 0;
+  private streamFinished: boolean = false;
+  private jobs: PcmJob[] = [];
+  private jobMap: Map<string, PcmJob> = new Map<string, PcmJob>();
+  private wireJob: PcmJob | null = null;
+  private jobSeq: number = 0;
+  private currentParagraphIndex: number = 0;
 
-  // ─── 状态 ─────────────────────────────────────────────────────────
+  // ─── 对外状态 ───────────────────────────────────────────────────────
   public state: TTSPlayerState = TTSPlayerState.IDLE;
   public positionMs: number = 0;
   public durationMs: number = 0;
   public playbackRate: number = 1.0;
-  // 续播时待应用的段内偏移:playParagraphs 收到 startOffsetMs 后暂存,
-  // AVPlayer 进入 prepared(拿到真实 duration)后再 seek,避免从段首开始播。
-  private pendingSeekMs: number = 0;
 
   // ─── 当前播放书籍信息（MiniPlayer 显示用）────────────────────────────
   public currentBookId: string = '';
   public bookTitle: string = '';
-  // 当前播放章节索引(mini 展开回听书页时据此接续,避免从服务端旧进度重开第一段)
   public currentChapterIndex: number = -1;
   public chapterTitle: string = '';
   public coverUrl: string = '';
   public totalParagraphs: number = 0;
 
-  // ─── 续队所需的章节上下文（handleCompleted 后台合成用）──────────────
+  // ─── 续队所需上下文 ─────────────────────────────────────────────────
   private currentParagraphs: Paragraph[] = [];
-  private currentProvider: string = '';
-  private currentVoiceId: string = '';
-
-  // ─── 预取缓存（对齐 mobile prefetchedCache: Map<chunkParaId, uri>）─────
-  private prefetchedCache: Map<string, string> = new Map();
+  private currentProvider: string = 'edge';
+  private currentVoiceId: string = 'zh-CN-YunyangNeural';
 
   // ─── 回调（TTSScreen 注册，单订阅）───────────────────────────────────
   public onProgressUpdate: TTSProgressCallback | null = null;
@@ -138,15 +127,21 @@ export class TTSPlayer {
   // ─── 进度轮询定时器 ────────────────────────────────────────────────
   private progressTimerId: number = -1;
 
-  // ─── 后台播放(媒体类播放必须接入 AVSession + AUDIO_PLAYBACK 长时任务)──
-  // AVSession 必须由单例长期持有;局部变量会被系统回收,导致后台发声被强制暂停。
+  // ─── 后台播放（AVSession + AUDIO_PLAYBACK 长时任务）──────────────────
   private appContext: common.UIAbilityContext | null = null;
   private mediaSession: avSession.AVSession | null = null;
   private backgroundTaskActive: boolean = false;
 
   private constructor() {}
 
-  // UIAbility 启动时注入上下文,并创建/激活媒体会话(全局只需一次)
+  public static shared(): TTSPlayer {
+    if (!TTSPlayer.instance) {
+      TTSPlayer.instance = new TTSPlayer();
+    }
+    return TTSPlayer.instance;
+  }
+
+  // UIAbility 启动时注入上下文，并创建/激活媒体会话（全局只需一次）
   public configure(context: common.UIAbilityContext): void {
     this.appContext = context;
     void this.initMediaSession();
@@ -164,9 +159,7 @@ export class TTSPlayer {
       await session.setAVPlaybackState({
         state: avSession.PlaybackState.PLAYBACK_STATE_PAUSE
       });
-      // activate 必须在元数据/播放状态设置完成后调用
       await session.activate();
-      // init 可能晚于首次 setState(PLAYING),补一次状态同步
       this.updateMediaSessionState();
     } catch {
       // 播控中心接入失败不影响前台播放
@@ -201,7 +194,7 @@ export class TTSPlayer {
     void session.setAVPlaybackState(playbackState).catch((): void => {});
   }
 
-  // 播放时申请 AUDIO_PLAYBACK 长时任务,避免退后台被系统挂起/静音
+  // 播放时申请 AUDIO_PLAYBACK 长时任务，避免退后台被系统挂起/静音
   private startBackgroundTask(): void {
     const context: common.UIAbilityContext | null = this.appContext;
     if (!context || this.backgroundTaskActive) {
@@ -223,7 +216,7 @@ export class TTSPlayer {
       }).then((): void => {
         this.backgroundTaskActive = true;
       }).catch((): void => {
-        // 申请失败时仍可前台播放,不中断业务
+        // 申请失败时仍可前台播放
       });
     } catch {
       // 静默
@@ -243,199 +236,435 @@ export class TTSPlayer {
     }
   }
 
-  public static shared(): TTSPlayer {
-    if (!TTSPlayer.instance) {
-      TTSPlayer.instance = new TTSPlayer();
-    }
-    return TTSPlayer.instance;
-  }
-
-  // ─── 初始化 AVPlayer（幂等，重复调用直接返回）────────────────────────
-  private async ensurePlayer(): Promise<media.AVPlayer> {
-    if (this.avPlayer) {
-      return this.avPlayer;
-    }
-    const player: media.AVPlayer = await media.createAVPlayer();
-    this.bindPlayerEvents(player);
-    this.avPlayer = player;
-    return player;
-  }
-
-  // ─── 绑定播放器事件（状态机 + 进度 + 完成 + 错误）────────────────────
-  private bindPlayerEvents(player: media.AVPlayer): void {
-    // 状态机（对齐 mobile TrackPlayer 状态流转）
-    player.on('stateChange', (state: media.AVPlayerState): void => {
-      if (state === 'initialized') {
-        // 听书场景须在 prepare 前声明 AUDIOBOOK 流类型(否则默认按 MUSIC 处理,后台受管控)
+  // ─── AudioRenderer 管理 ─────────────────────────────────────────────
+  private async ensureRenderer(): Promise<audio.AudioRenderer> {
+    if (this.renderer) {
+      if (this.rendererPaused) {
         try {
-          player.audioRendererInfo = {
-            usage: audio.StreamUsage.STREAM_USAGE_AUDIOBOOK,
-            rendererFlags: 0
-          };
+          await this.renderer.start();
+          this.rendererPaused = false;
         } catch {
-          // 设备/SDK 不支持时保持默认流类型
+          // 保持既有状态
         }
-        player.prepare();
-      } else if (state === 'prepared') {
-        this.durationMs = player.duration;
-        // 恢复续播:seek 到上次的段内偏移后再播(对齐 mobile TrackPlayer.seekTo)
-        const seekMs: number = this.pendingSeekMs;
-        this.pendingSeekMs = 0;
-        if (seekMs > 0 && seekMs < this.durationMs) {
-          void player.seek(seekMs);
-          this.positionMs = seekMs;
-        }
-        player.play();
-        this.setState(TTSPlayerState.PLAYING);
-        this.startProgressTimer();
-      } else if (state === 'playing') {
-        this.setState(TTSPlayerState.PLAYING);
-      } else if (state === 'paused') {
-        this.setState(TTSPlayerState.PAUSED);
-        this.stopProgressTimer();
-      } else if (state === 'completed') {
-        this.stopProgressTimer();
-        this.handleCompleted();
-      } else if (state === 'error') {
-        this.setState(TTSPlayerState.ERROR, 'AVPlayer error');
-        this.stopProgressTimer();
       }
+      return this.renderer;
+    }
+    const streamInfo: audio.AudioStreamInfo = {
+      samplingRate: audio.AudioSamplingRate.SAMPLE_RATE_24000,
+      channels: audio.AudioChannel.CHANNEL_1,
+      sampleFormat: audio.AudioSampleFormat.SAMPLE_FORMAT_S16LE,
+      encodingType: audio.AudioEncodingType.ENCODING_TYPE_RAW
+    };
+    const rendererInfo: audio.AudioRendererInfo = {
+      usage: audio.StreamUsage.STREAM_USAGE_AUDIOBOOK,
+      rendererFlags: 0
+    };
+    const options: audio.AudioRendererOptions = {
+      streamInfo: streamInfo,
+      rendererInfo: rendererInfo
+    };
+    const renderer: audio.AudioRenderer = await audio.createAudioRenderer(options);
+    renderer.on('writeData', (buffer: ArrayBuffer): audio.AudioDataCallbackResult => {
+      return this.onWriteData(buffer);
     });
-
-    // 错误回调
-    player.on('error', (err: Error): void => {
-      this.setState(TTSPlayerState.ERROR, err.message);
-      this.stopProgressTimer();
+    renderer.on('stateChange', (state: audio.AudioState): void => {
+      // 状态由本类自行维护，这里仅作诊断占位
+      void state;
     });
-
-    // 进度更新（AVPlayer 不自动回调，用定时器轮询）
-    // seekTo 后 position 会跳变，由 startProgressTimer 统一轮询
+    this.renderer = renderer;
+    this.rendererPaused = false;
+    try {
+      if (this.playbackRate !== 1.0) {
+        renderer.setSpeed(this.playbackRate);
+      }
+    } catch {
+      // 不支持/参数异常时使用默认倍速
+    }
+    await renderer.start();
+    return renderer;
   }
 
-  // ─── 播完一个 chunk 的处理：切下一个 chunk 或下一段 ─────────────────
-  private handleCompleted(): void {
-    this.queueIndex = this.queueIndex + 1;
-    if (this.queueIndex >= this.queue.length) {
-      // 队列播空:下一段可能还在后台合成(冷启动时服务端首次合成较慢,预取常来不及入队)。
-      // 必须等合成入队后主动接着播,否则播完当前段就停。
-      const nextIdx: number = this.currentParagraphIndex + 1;
-      if (nextIdx < this.totalParagraphs && this.currentParagraphs.length > 0) {
-        void this.synthesizeAndEnqueueParagraph(this.currentParagraphs, nextIdx).then((): void => {
-          if (this.queueIndex >= this.queue.length) {
-            // 合成失败:暴露真实状态,避免 mini 一直显示"播放中"却没声音
-            this.setState(TTSPlayerState.ERROR, '下一段合成失败');
-            return;
-          }
-          // 用绝对段落索引更新 UI(从中间段起播时队列段序号 ≠ 段落索引)
-          const paraIdx: number = this.findParagraphIndexByQueueIndex(this.queueIndex);
-          if (paraIdx !== this.currentParagraphIndex) {
-            this.currentParagraphIndex = paraIdx;
-            this.onParagraphChange?.(paraIdx);
-          }
-          void this.playQueueItem(this.queueIndex);
-        });
-      } else {
-        // 整章结束
-        this.setState(TTSPlayerState.IDLE);
-        this.positionMs = 0;
-        this.durationMs = 0;
+  // writeData 回调：同步填充 PCM（不足部分补静音）；禁止在此调用 AudioRenderer API
+  private onWriteData(buffer: ArrayBuffer): audio.AudioDataCallbackResult {
+    const out: Uint8Array = new Uint8Array(buffer);
+    out.fill(0);
+    let written: number = 0;
+    while (written < out.length && this.pcmQueue.length > 0) {
+      const chunk: ArrayBuffer = this.pcmQueue[0];
+      const bytes: Uint8Array = new Uint8Array(chunk);
+      const available: number = bytes.length - this.pcmHeadOffset;
+      const take: number = Math.min(available, out.length - written);
+      out.set(bytes.subarray(this.pcmHeadOffset, this.pcmHeadOffset + take), written);
+      written += take;
+      this.pcmHeadOffset += take;
+      this.playedBytes += take;
+      if (this.pcmHeadOffset >= bytes.length) {
+        this.pcmQueue.shift();
+        this.pcmHeadOffset = 0;
       }
+    }
+    if (written > 0) {
+      this.silenceFrames = 0;
+      if (this.state === TTSPlayerState.LOADING) {
+        this.handleFirstAudio();
+      }
+    } else {
+      this.silenceFrames += 1;
+    }
+    return audio.AudioDataCallbackResult.VALID;
+  }
+
+  private handleFirstAudio(): void {
+    if (this.state !== TTSPlayerState.LOADING) {
       return;
     }
-    // 检查是否进入下一段（对齐 mobile TrackPlayer 队列自动切下一段）
-    const nextParagraphIndex: number = this.findParagraphIndexByQueueIndex(this.queueIndex);
-    if (nextParagraphIndex !== this.currentParagraphIndex) {
-      this.currentParagraphIndex = nextParagraphIndex;
-      this.onParagraphChange?.(nextParagraphIndex);
-      // 同时后台预合成 idx+2（保证队列长度始终 >= 2 段）
-      const nextNextIdx: number = nextParagraphIndex + 1;
-      if (nextNextIdx < this.totalParagraphs && this.currentParagraphs.length > 0) {
-        void this.synthesizeAndEnqueueParagraph(this.currentParagraphs, nextNextIdx);
-      }
-    }
-    // 播下一个 chunk
-    this.playQueueItem(this.queueIndex);
+    this.setState(TTSPlayerState.PLAYING);
+    this.startProgressTimer();
   }
 
-  // ─── 后台合成单段并加入 queue（队列长度保持 >= 2 段，零停顿切段）────
-  // 同一段只保留一个 in-flight Promise:预取与队列播空续播并发时不会重复合成/重复入队
-  private synthesizeAndEnqueueParagraph(
-    paragraphs: Paragraph[],
-    idx: number
-  ): Promise<void> {
-    if (idx >= paragraphs.length) {
-      return Promise.resolve();
-    }
-    const running: Promise<void> | undefined = this.enqueueTasks.get(idx);
-    if (running) {
-      return running;
-    }
-    const task: Promise<void> = this.doSynthesizeAndEnqueue(paragraphs, idx);
-    this.enqueueTasks.set(idx, task);
-    void task.then(
-      (): void => { this.enqueueTasks.delete(idx); },
-      (): void => { this.enqueueTasks.delete(idx); }
-    );
-    return task;
-  }
-
-  private async doSynthesizeAndEnqueue(paragraphs: Paragraph[], idx: number): Promise<void> {
-    if (idx >= paragraphs.length || this.queueHasParagraph(idx)) {
+  private async pauseRendererQuietly(): Promise<void> {
+    if (!this.renderer || this.rendererPaused) {
       return;
     }
     try {
-      const uris: string[] = await this.synthesizeParagraph(
-        paragraphs, idx, this.currentBookId, this.currentProvider, this.currentVoiceId
-      );
-      if (uris.length === 0) {
+      await this.renderer.pause();
+      this.rendererPaused = true;
+    } catch {
+      // 静默
+    }
+  }
+
+  // ─── WebSocket 流式链路 ──────────────────────────────────────────────
+  private buildWsUrl(): string {
+    const apiClient = getApiClient();
+    let base: string = apiClient.serverBaseURL.replace(/\/+$/, '');
+    base = base.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:');
+    const token: string = getAuthToken() ?? '';
+    return `${base}/ws/tts?token=${encodeURIComponent(token)}`;
+  }
+
+  private openSocket(startIndex: number, startOffsetMs: number): void {
+    this.closeSocket();
+    const ws: webSocket.WebSocket = webSocket.createWebSocket();
+    this.ws = ws;
+    ws.on('open', (err: BusinessError, value: Object): void => {
+      void err;
+      void value;
+      if (this.ws !== ws) {
         return;
       }
-      // 把新合成的 chunks 加入 queue 尾部，记录绝对段落索引
-      const startQueueIdx: number = this.queue.length;
-      this.queue = this.queue.concat(uris);
-      this.paragraphChunkStart = this.paragraphChunkStart.concat([startQueueIdx]);
-      this.paragraphChunkIndices = this.paragraphChunkIndices.concat([idx]);
-    } catch {
-      // 静默失败：切段时会再触发一次合成
-    }
-  }
-
-  // ─── 检查 queue 是否已包含某段（避免重复合成）───────────────────────
-  private queueHasParagraph(idx: number): boolean {
-    return this.paragraphChunkIndices.some((v: number): boolean => v === idx);
-  }
-
-  // ─── 根据 queueIndex 反查绝对段落索引 ────────────────────────────────
-  private findParagraphIndexByQueueIndex(qIdx: number): number {
-    // paragraphChunkStart 是每段第一个 chunk 的 queue 起始索引，倒序找最后一个 <= qIdx 的
-    for (let i: number = this.paragraphChunkStart.length - 1; i >= 0; i--) {
-      if (this.paragraphChunkStart[i] <= qIdx) {
-        return this.paragraphChunkIndices[i];
+      const job: PcmJob = this.createJob(startIndex, startOffsetMs);
+      this.sendStartJob(ws, job);
+    });
+    ws.on('message', (err: BusinessError, value: string | ArrayBuffer): void => {
+      void err;
+      if (this.ws !== ws) {
+        return;
       }
-    }
-    return this.currentParagraphIndex;
+      if (typeof value === 'string') {
+        this.handleWsText(value);
+      } else {
+        this.handleWsBinary(value as ArrayBuffer);
+      }
+    });
+    ws.on('error', (err: BusinessError): void => {
+      if (this.ws !== ws) {
+        return;
+      }
+      this.onStreamError((err as BusinessError)?.message ?? '实时语音连接错误');
+    });
+    ws.on('close', (err: BusinessError, value: webSocket.CloseResult): void => {
+      void err;
+      void value;
+      if (this.ws !== ws) {
+        return;
+      }
+      if (this.state === TTSPlayerState.LOADING || this.state === TTSPlayerState.PLAYING) {
+        this.onStreamError('实时语音连接已关闭');
+      }
+    });
+    ws.connect(this.buildWsUrl()).catch((err: BusinessError): void => {
+      if (this.ws !== ws) {
+        return;
+      }
+      this.onStreamError((err as BusinessError)?.message ?? '实时语音连接失败');
+    });
   }
 
-  // ─── 播放队列中指定项（内部复用 AVPlayer，切 url 重新 prepare）────────
-  private async playQueueItem(qIdx: number): Promise<void> {
-    if (qIdx < 0 || qIdx >= this.queue.length) {
+  private closeSocket(): void {
+    const ws: webSocket.WebSocket | null = this.ws;
+    this.ws = null;
+    this.wireJob = null;
+    if (!ws) {
       return;
     }
-    const url: string = this.queue[qIdx];
-    const player: media.AVPlayer = await this.ensurePlayer();
     try {
-      // 复用同一 AVPlayer 实例：先 reset 再设新 url
-      await player.reset();
-      player.url = url;
-      // url 设置后触发 stateChange → initialized → prepare → prepared → play
-    } catch (err) {
-      this.setState(TTSPlayerState.ERROR, (err as Error)?.message ?? 'play failed');
+      ws.off('open');
+      ws.off('message');
+      ws.off('error');
+      ws.off('close');
+    } catch {
+      // 静默
+    }
+    try {
+      ws.close().catch((): void => {});
+    } catch {
+      // 静默
     }
   }
 
-  // ─── 对外：播放指定段落（对齐 mobile playParagraph，预取后台化）────
-  // 关键改进：合成当前段后立即播放，不等下一段合成
-  //   下一段在当前段播放期间后台 fire-and-forget 合成，handleCompleted 时无缝切下一段
+  private createJob(paragraphIndex: number, offsetMs: number): PcmJob {
+    const para: Paragraph = this.currentParagraphs[paragraphIndex];
+    const samples: number = Math.round(Math.max(0, offsetMs) / 1000 * PCM_SAMPLE_RATE);
+    const job: PcmJob = {
+      id: `h${++this.jobSeq}`,
+      paragraphIndex: paragraphIndex,
+      text: para ? para.text : '',
+      offsetMs: Math.max(0, offsetMs),
+      skipBytes: samples * 2,
+      startCumulativeBytes: -1,
+      endCumulativeBytes: -1,
+      totalBytes: 0,
+      durationMs: 0,
+      ended: false
+    };
+    this.jobs.push(job);
+    this.jobMap.set(job.id, job);
+    return job;
+  }
+
+  private sendStartJob(ws: webSocket.WebSocket, job: PcmJob): void {
+    const payload: WsStartPayload = {
+      type: 'start',
+      id: job.id,
+      text: job.text,
+      provider: this.currentProvider || 'edge',
+      voice: this.currentVoiceId,
+      rate: 1,
+      pitch: 1,
+      volume: 1,
+      format: 'pcm'
+    };
+    this.wireJob = null;
+    ws.send(JSON.stringify(payload)).catch((err: BusinessError): void => {
+      this.onStreamError((err as BusinessError)?.message ?? '发送实时语音请求失败');
+    });
+  }
+
+  private handleWsText(raw: string): void {
+    let msg: WsMessage;
+    try {
+      msg = JSON.parse(raw) as WsMessage;
+    } catch {
+      return;
+    }
+    const id: string = msg.id ?? '';
+    if (msg.type === 'start') {
+      const job: PcmJob | undefined = this.jobMap.get(id);
+      if (job) {
+        this.wireJob = job;
+      }
+      return;
+    }
+    if (msg.type === 'end') {
+      const job: PcmJob | undefined = this.jobMap.get(id);
+      if (!job) {
+        return;
+      }
+      job.ended = true;
+      job.totalBytes = msg.bytes ?? job.totalBytes;
+      if (typeof msg.durationMs === 'number' && msg.durationMs > 0) {
+        job.durationMs = msg.durationMs;
+      } else if (job.totalBytes > 0) {
+        job.durationMs = job.totalBytes / (PCM_BYTES_PER_SECOND / 1000);
+      }
+      if (this.wireJob === job) {
+        this.wireJob = null;
+      }
+      if (job.paragraphIndex === this.currentParagraphIndex && job.durationMs > 0) {
+        this.durationMs = job.durationMs;
+      }
+      // 立即在同一连接预取下一段，实现段间无缝续播
+      this.startFollowingJob(job.paragraphIndex);
+      return;
+    }
+    if (msg.type === 'cancelled') {
+      const job: PcmJob | undefined = this.jobMap.get(id);
+      if (job) {
+        job.ended = true;
+      }
+      if (this.wireJob === job) {
+        this.wireJob = null;
+      }
+      return;
+    }
+    if (msg.type === 'error') {
+      this.onStreamError(msg.message ?? '实时语音合成失败');
+    }
+  }
+
+  private startFollowingJob(afterIndex: number): void {
+    if (!this.ws) {
+      return;
+    }
+    let nextIdx: number = afterIndex + 1;
+    while (nextIdx < this.currentParagraphs.length) {
+      const text: string = (this.currentParagraphs[nextIdx].text || '').trim();
+      if (text.length > 0) {
+        break;
+      }
+      nextIdx++;
+    }
+    if (nextIdx >= this.currentParagraphs.length) {
+      this.streamFinished = true;
+      return;
+    }
+    let exists: boolean = false;
+    for (let i: number = 0; i < this.jobs.length; i++) {
+      if (this.jobs[i].paragraphIndex === nextIdx) {
+        exists = true;
+        break;
+      }
+    }
+    if (exists) {
+      return;
+    }
+    const job: PcmJob = this.createJob(nextIdx, 0);
+    this.sendStartJob(this.ws, job);
+  }
+
+  private handleWsBinary(data: ArrayBuffer): void {
+    const job: PcmJob | null = this.wireJob;
+    if (!job || job.ended) {
+      return;
+    }
+    const bytes: Uint8Array = new Uint8Array(data);
+    let start: number = 0;
+    if (job.skipBytes > 0) {
+      const skip: number = Math.min(job.skipBytes, bytes.length);
+      job.skipBytes -= skip;
+      start = skip;
+    }
+    if (start >= bytes.length) {
+      return;
+    }
+    // 保持偶数字节对齐（s16le 采样）
+    let audibleLen: number = bytes.length - start;
+    if (audibleLen % 2 === 1) {
+      audibleLen -= 1;
+    }
+    if (audibleLen <= 0) {
+      return;
+    }
+    const slice: ArrayBuffer = start === 0 && audibleLen === bytes.length
+      ? data
+      : data.slice(start, start + audibleLen);
+    if (job.startCumulativeBytes < 0) {
+      job.startCumulativeBytes = this.enqueuedAudibleBytes;
+    }
+    this.enqueuedAudibleBytes += audibleLen;
+    job.endCumulativeBytes = this.enqueuedAudibleBytes;
+    this.pcmQueue.push(slice);
+  }
+
+  private onStreamError(message: string): void {
+    if (this.state === TTSPlayerState.ERROR || this.state === TTSPlayerState.IDLE) {
+      return;
+    }
+    this.stopProgressTimer();
+    this.closeSocket();
+    this.setState(TTSPlayerState.ERROR, message);
+  }
+
+  // ─── 进度与完成判定 ──────────────────────────────────────────────────
+  private estimateDurationMs(text: string): number {
+    let units: number = 0;
+    for (let i: number = 0; i < text.length; i++) {
+      const code: number = text.charCodeAt(i);
+      units += code >= 0x2e80 ? 1 : 0.3;
+    }
+    return Math.max(400, Math.round(units / 4.4 * 1000));
+  }
+
+  private findCurrentJob(): PcmJob | null {
+    let cur: PcmJob | null = null;
+    for (let i: number = 0; i < this.jobs.length; i++) {
+      const job: PcmJob = this.jobs[i];
+      if (job.startCumulativeBytes < 0 || job.endCumulativeBytes <= job.startCumulativeBytes) {
+        continue;
+      }
+      if (this.playedBytes >= job.startCumulativeBytes) {
+        cur = job;
+        if (this.playedBytes < job.endCumulativeBytes) {
+          break;
+        }
+      }
+    }
+    return cur;
+  }
+
+  private updatePositionFromBuffers(): void {
+    const job: PcmJob | null = this.findCurrentJob();
+    if (!job) {
+      return;
+    }
+    if (job.paragraphIndex !== this.currentParagraphIndex) {
+      this.currentParagraphIndex = job.paragraphIndex;
+      this.positionMs = job.offsetMs;
+      this.onParagraphChange?.(job.paragraphIndex);
+    }
+    const playedInJob: number = Math.max(0, this.playedBytes - job.startCumulativeBytes);
+    const elapsed: number = job.offsetMs + playedInJob / (PCM_BYTES_PER_SECOND / 1000);
+    const total: number = job.durationMs > 0 ? job.durationMs : this.estimateDurationMs(job.text);
+    this.durationMs = total;
+    this.positionMs = Math.max(0, Math.min(total, elapsed));
+  }
+
+  private checkCompletion(): void {
+    if (!this.streamFinished || this.jobs.length === 0) {
+      return;
+    }
+    const lastJob: PcmJob = this.jobs[this.jobs.length - 1];
+    if (!lastJob.ended || lastJob.endCumulativeBytes < 0) {
+      return;
+    }
+    if (this.pcmQueue.length > 0 || this.playedBytes < lastJob.endCumulativeBytes) {
+      return;
+    }
+    if (this.silenceFrames < 2) {
+      return;
+    }
+    // 整章播完
+    this.stopProgressTimer();
+    this.closeSocket();
+    this.streamFinished = false;
+    this.positionMs = 0;
+    this.durationMs = 0;
+    this.setState(TTSPlayerState.IDLE);
+  }
+
+  private startProgressTimer(): void {
+    this.stopProgressTimer();
+    this.progressTimerId = setInterval((): void => {
+      if (this.state !== TTSPlayerState.PLAYING) {
+        return;
+      }
+      this.updatePositionFromBuffers();
+      this.onProgressUpdate?.(this.positionMs, this.durationMs);
+      playEventRecorder.tick(this.playEventPercent(), true);
+      this.updateMediaSessionState();
+      this.checkCompletion();
+    }, 300);
+  }
+
+  private stopProgressTimer(): void {
+    if (this.progressTimerId >= 0) {
+      clearInterval(this.progressTimerId);
+      this.progressTimerId = -1;
+    }
+  }
+
+  // ─── 对外：播放指定段落 ──────────────────────────────────────────────
   public async playParagraphs(
     paragraphs: Paragraph[],
     idx: number,
@@ -452,101 +681,58 @@ export class TTSPlayer {
       this.setState(TTSPlayerState.IDLE);
       return false;
     }
-    this.setState(TTSPlayerState.LOADING);
-    this.currentParagraphIndex = idx;
-    this.positionMs = startOffsetMs;
-    this.pendingSeekMs = Math.max(0, startOffsetMs);
-    // 记录书籍信息（MiniPlayer 显示用 + handleCompleted 续队用）
-    this.currentBookId = bookId;
-    this.currentProvider = provider;
+    let startIdx: number = idx;
+    while (startIdx < paragraphs.length && (paragraphs[startIdx].text || '').trim().length === 0) {
+      startIdx++;
+    }
+    if (startIdx >= paragraphs.length) {
+      this.setState(TTSPlayerState.IDLE);
+      return false;
+    }
+
+    // 清理上一轮流状态（保留书籍字段，后面统一覆盖）
+    this.stopProgressTimer();
+    this.closeSocket();
+    this.pcmQueue = [];
+    this.pcmHeadOffset = 0;
+    this.enqueuedAudibleBytes = 0;
+    this.playedBytes = 0;
+    this.silenceFrames = 0;
+    this.streamFinished = false;
+    this.jobs = [];
+    this.jobMap.clear();
+    this.wireJob = null;
+
+    this.currentParagraphs = paragraphs;
+    this.currentProvider = provider || 'edge';
     this.currentVoiceId = voiceId;
+    this.currentBookId = bookId;
     this.bookTitle = bookTitle;
     this.currentChapterIndex = chapterIndex;
     this.chapterTitle = chapterTitle;
     this.coverUrl = coverUrl;
     this.totalParagraphs = paragraphs.length;
-    this.currentParagraphs = paragraphs;
+    this.currentParagraphIndex = startIdx;
+    this.positionMs = Math.max(0, startOffsetMs);
+    this.durationMs = 0;
+
     const session: avSession.AVSession | null = this.mediaSession;
     if (session) {
       void session.setAVMetadata(this.buildAVMetadata()).catch((): void => {});
     }
 
+    this.setState(TTSPlayerState.LOADING);
     try {
-      // 1. 合成当前段所有 chunk（必须有，才能播放）
-      const uris: string[] = await this.synthesizeParagraph(paragraphs, idx, bookId, provider, voiceId);
-      if (uris.length === 0) {
-        this.setState(TTSPlayerState.ERROR, '合成失败');
-        return false;
-      }
-
-      // 2. 立即构建当前段队列并开始播放（不等下一段）
-      this.queue = uris;
-      this.paragraphChunkStart = [0];
-      this.paragraphChunkIndices = [idx];
-      this.queueIndex = 0;
-      await this.playQueueItem(0);
-
-      // 3. 后台 fire-and-forget 合成 idx+1 并入队（对齐 mobile nextTracks 但不阻塞）
-      const nextIdx: number = idx + 1;
-      if (nextIdx < paragraphs.length) {
-        void this.synthesizeAndEnqueueParagraph(paragraphs, nextIdx);
-      }
-
+      await this.ensureRenderer();
+      this.openSocket(startIdx, startOffsetMs);
       return true;
     } catch (err) {
-      this.setState(TTSPlayerState.ERROR, (err as Error)?.message ?? '播放失败');
+      this.setState(TTSPlayerState.ERROR, (err as Error)?.message ?? '播放器初始化失败');
       return false;
     }
   }
 
-  // ─── 合成单段所有 chunk（对齐 mobile synthesizeParagraphAudio）─────────
-  private async synthesizeParagraph(
-    paragraphs: Paragraph[],
-    idx: number,
-    bookId: string,
-    provider: string,
-    voiceId: string
-  ): Promise<string[]> {
-    if (idx >= paragraphs.length) {
-      return [];
-    }
-    const para: Paragraph = paragraphs[idx];
-    const chunks: string[] = splitForTts(para.text, TTS_CHUNK_MAX);
-    const apiClient = getApiClient();
-    const uris: string[] = [];
-
-    for (let i: number = 0; i < chunks.length; i++) {
-      const chunk: string = chunks[i];
-      // hm Paragraph 无 id → 用 p_${index} 或 p_${index}#${i} 构造 chunkParaId
-      const baseId: string = `p_${para.index}`;
-      const chunkParaId: string = chunks.length > 1 ? `${baseId}#${i}` : baseId;
-
-      let uri: string | undefined = this.prefetchedCache.get(chunkParaId);
-      if (!uri) {
-        const r: ApiResponse<SynthesizeParagraphResult> = await apiClient.synthesizeParagraph({
-          bookId: bookId,
-          paragraphId: chunkParaId,
-          text: chunk,
-          provider: provider,
-          voice: voiceId
-        });
-        if (!r.success || !r.data) {
-          throw new Error(r.error ?? 'synthesize failed');
-        }
-        // 优先用共享端 url，hm 特有 audioUrl 兜底
-        const rawUrl: string = r.data.url ?? r.data.audioUrl ?? '';
-        if (!rawUrl) {
-          throw new Error('synthesize returned empty url');
-        }
-        uri = resolveAudioUrl(rawUrl);
-        this.prefetchedCache.set(chunkParaId, uri);
-      }
-      uris.push(uri);
-    }
-    return uris;
-  }
-
-  // ─── 预取单段（对齐 mobile prefetchParagraph，静默失败）───────────────
+  // 兼容旧接口：流式模式下下一段由服务端 end 事件自动预取，这里仅保留空实现。
   public async prefetchParagraph(
     paragraphs: Paragraph[],
     idx: number,
@@ -554,67 +740,58 @@ export class TTSPlayer {
     provider: string,
     voiceId: string
   ): Promise<void> {
-    if (idx >= paragraphs.length) {
-      return;
-    }
-    const para: Paragraph = paragraphs[idx];
-    const baseId: string = `p_${para.index}`;
-    if (this.prefetchedCache.has(baseId)) {
-      return;
-    }
-    try {
-      await this.synthesizeParagraph(paragraphs, idx, bookId, provider, voiceId);
-    } catch {
-      // 预取失败静默
-    }
+    void paragraphs;
+    void idx;
+    void bookId;
+    void provider;
+    void voiceId;
   }
 
-  // ─── 暂停（对齐 mobile TrackPlayer.pause）─────────────────────────────
   public async pause(): Promise<void> {
-    if (!this.avPlayer) {
+    if (this.state !== TTSPlayerState.PLAYING) {
       return;
     }
-    try {
-      await this.avPlayer.pause();
-    } catch {
-      // 已经暂停或状态不对时静默
-    }
+    this.updatePositionFromBuffers();
+    this.stopProgressTimer();
+    await this.pauseRendererQuietly();
+    this.setState(TTSPlayerState.PAUSED);
   }
 
-  // ─── 继续播放（对齐 mobile TrackPlayer.play）───────────────────────────
   public async play(): Promise<void> {
-    if (!this.avPlayer) {
+    if (this.state !== TTSPlayerState.PAUSED) {
       return;
     }
     try {
-      await this.avPlayer.play();
-      this.startProgressTimer();
+      if (!this.renderer) {
+        await this.ensureRenderer();
+      } else if (this.rendererPaused) {
+        await this.renderer.start();
+        this.rendererPaused = false;
+      }
     } catch {
-      // 状态不对时静默
+      // 保持暂停状态
     }
+    this.setState(TTSPlayerState.PLAYING);
+    this.startProgressTimer();
   }
 
-  // ─── 停止并清空队列（对齐 mobile TrackPlayer.reset）────────────────────
   public async stop(): Promise<void> {
     this.stopProgressTimer();
     playEventRecorder.end('exit', this.playEventPercent());
     flushPlayEvents();
-    if (!this.avPlayer) {
-      return;
-    }
-    try {
-      await this.avPlayer.reset();
-    } catch {
-      // 静默
-    }
-    this.queue = [];
-    this.queueIndex = 0;
-    this.paragraphChunkStart = [];
-    this.paragraphChunkIndices = [];
-    this.enqueueTasks.clear();
+    this.closeSocket();
+    this.pcmQueue = [];
+    this.pcmHeadOffset = 0;
+    this.enqueuedAudibleBytes = 0;
+    this.playedBytes = 0;
+    this.silenceFrames = 0;
+    this.streamFinished = false;
+    this.jobs = [];
+    this.jobMap.clear();
+    this.wireJob = null;
+    await this.pauseRendererQuietly();
     this.positionMs = 0;
     this.durationMs = 0;
-    this.pendingSeekMs = 0;
     this.currentBookId = '';
     this.currentProvider = '';
     this.currentVoiceId = '';
@@ -627,77 +804,56 @@ export class TTSPlayer {
     this.setState(TTSPlayerState.IDLE);
   }
 
-  // ─── 跳转到指定毫秒（对齐 mobile TrackPlayer.seekTo，AVPlayer API 是 seek）───
+  // 跳到当前段内指定位置：重建当前段流并丢弃 offset 之前的 PCM
   public async seekTo(ms: number): Promise<void> {
-    if (!this.avPlayer) {
+    if (this.currentParagraphs.length === 0) {
       return;
     }
+    const targetMs: number = Math.max(0, ms);
+    const wasPaused: boolean = this.state === TTSPlayerState.PAUSED;
+    const wasPlaying: boolean = this.state === TTSPlayerState.PLAYING || this.state === TTSPlayerState.LOADING;
+    if (!wasPlaying && !wasPaused) {
+      this.positionMs = targetMs;
+      return;
+    }
+    const idx: number = Math.max(0, Math.min(this.currentParagraphIndex, this.currentParagraphs.length - 1));
+    this.stopProgressTimer();
+    this.closeSocket();
+    this.pcmQueue = [];
+    this.pcmHeadOffset = 0;
+    this.enqueuedAudibleBytes = 0;
+    this.playedBytes = 0;
+    this.silenceFrames = 0;
+    this.streamFinished = false;
+    this.jobs = [];
+    this.jobMap.clear();
+    this.wireJob = null;
+    this.currentParagraphIndex = idx;
+    this.positionMs = targetMs;
+    this.durationMs = 0;
+    if (!wasPaused) {
+      this.setState(TTSPlayerState.LOADING);
+    }
     try {
-      await this.avPlayer.seek(ms);
-      this.positionMs = ms;
-    } catch {
-      // 静默
+      await this.ensureRenderer();
+      if (wasPaused) {
+        await this.pauseRendererQuietly();
+      }
+      this.openSocket(idx, targetMs);
+    } catch (err) {
+      this.setState(TTSPlayerState.ERROR, (err as Error)?.message ?? '跳转失败');
     }
   }
 
-  // ─── 设置倍速（对齐 mobile TrackPlayer.setRate）────────────────────────
   public async setPlaybackSpeed(rate: number): Promise<void> {
     this.playbackRate = rate;
-    await this.applyPlaybackRate();
-  }
-
-  private async applyPlaybackRate(): Promise<void> {
-    if (!this.avPlayer) {
+    if (!this.renderer) {
       return;
     }
     try {
-      // AVPlayer 的 setPlaybackSpeed 用枚举，0.5-2.0 共 7 档
-      let speed: media.PlaybackSpeed = media.PlaybackSpeed.SPEED_FORWARD_1_00_X;
-      if (this.playbackRate <= 0.5) {
-        speed = media.PlaybackSpeed.SPEED_FORWARD_0_50_X;
-      } else if (this.playbackRate <= 0.75) {
-        speed = media.PlaybackSpeed.SPEED_FORWARD_0_75_X;
-      } else if (this.playbackRate <= 1.0) {
-        speed = media.PlaybackSpeed.SPEED_FORWARD_1_00_X;
-      } else if (this.playbackRate <= 1.25) {
-        speed = media.PlaybackSpeed.SPEED_FORWARD_1_25_X;
-      } else if (this.playbackRate <= 1.5) {
-        speed = media.PlaybackSpeed.SPEED_FORWARD_1_50_X;
-      } else if (this.playbackRate <= 1.75) {
-        speed = media.PlaybackSpeed.SPEED_FORWARD_1_75_X;
-      } else {
-        speed = media.PlaybackSpeed.SPEED_FORWARD_2_00_X;
-      }
-      this.avPlayer.setSpeed(speed);
+      this.renderer.setSpeed(rate);
     } catch {
-      // 静默
-    }
-  }
-
-  // ─── 进度轮询（AVPlayer 无进度回调，用 setInterval 每 500ms 拉一次）─────
-  private startProgressTimer(): void {
-    this.stopProgressTimer();
-    this.progressTimerId = setInterval((): void => {
-      if (!this.avPlayer) {
-        return;
-      }
-      try {
-        this.positionMs = this.avPlayer.currentTime;
-        this.durationMs = this.avPlayer.duration;
-        this.onProgressUpdate?.(this.positionMs, this.durationMs);
-        if (this.state === TTSPlayerState.PLAYING) {
-          playEventRecorder.tick(this.playEventPercent(), true);
-        }
-      } catch {
-        // 播放器已释放时静默
-      }
-    }, 500);
-  }
-
-  private stopProgressTimer(): void {
-    if (this.progressTimerId >= 0) {
-      clearInterval(this.progressTimerId);
-      this.progressTimerId = -1;
+      // 不支持的速度时忽略
     }
   }
 
@@ -754,9 +910,8 @@ export class TTSPlayer {
     this.onStateChange?.(s, errorMsg);
   }
 
-  // ─── 清空预取缓存（对齐 mobile clearPrefetchCache，切章/切书时调）─────
+  // 兼容旧接口：流式模式不维护 URL 预取缓存
   public clearPrefetchCache(): void {
-    this.prefetchedCache.clear();
   }
 
   // ─── 释放资源（页面销毁时调）──────────────────────────────────────────
@@ -764,20 +919,11 @@ export class TTSPlayer {
     this.stopProgressTimer();
     playEventRecorder.end('exit', this.playEventPercent());
     flushPlayEvents();
-    if (this.avPlayer) {
-      try {
-        await this.avPlayer.release();
-      } catch {
-        // 静默
-      }
-      this.avPlayer = null;
-    }
-    this.queue = [];
-    this.queueIndex = 0;
-    this.paragraphChunkStart = [];
-    this.paragraphChunkIndices = [];
-    this.enqueueTasks.clear();
-    this.prefetchedCache.clear();
+    this.closeSocket();
+    this.pcmQueue = [];
+    this.jobs = [];
+    this.jobMap.clear();
+    this.currentParagraphs = [];
     this.currentBookId = '';
     this.currentProvider = '';
     this.currentVoiceId = '';
@@ -786,7 +932,17 @@ export class TTSPlayer {
     this.chapterTitle = '';
     this.coverUrl = '';
     this.totalParagraphs = 0;
-    this.currentParagraphs = [];
+    if (this.renderer) {
+      try {
+        this.renderer.off('writeData');
+        await this.renderer.stop();
+        await this.renderer.release();
+      } catch {
+        // 静默
+      }
+      this.renderer = null;
+      this.rendererPaused = false;
+    }
     this.stopBackgroundTask();
     this.state = TTSPlayerState.IDLE;
   }

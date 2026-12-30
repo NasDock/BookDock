@@ -5,6 +5,21 @@ Endpoints:
   GET  /providers                        - list registered provider names
   GET  /providers/{name}/voices          - list voices for a provider
   POST /synthesize                       - synthesize text to audio (mp3/wav)
+  WS   /ws/tts                           - real-time streaming synthesis (PCM / MP3 segments)
+
+WebSocket protocol (JSON text frames + binary audio frames):
+  client -> {"type":"start","id":"job1","text":"...","voice":"zh-CN-YunyangNeural",
+             "provider":"edge","rate":1,"pitch":1,"volume":1,
+             "format":"pcm" | "mp3-segments"}
+  client -> {"type":"cancel","id":"job1"}
+  server -> {"type":"start","id":"job1","format":"pcm","sampleRate":24000,
+             "channels":1,"encoding":"s16le", ...}
+  server -> <binary PCM s16le mono 24kHz frames>
+  server -> {"type":"end","id":"job1","bytes":123,"durationMs":456}
+For format="mp3-segments" each segment is preceded by
+  server -> {"type":"segment","id":"job1","seq":0,"total":3}
+  server -> <binary complete mp3 for this segment>
+Errors are sent as {"type":"error","id":"job1","message":"..."}.
 
 Run:
   pip install -r requirements.txt
@@ -16,16 +31,21 @@ Override with the TTS_PORT env var if needed.
 """
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import json
 import logging
 import os
+import re
 import time
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from .pcm import PCM_CHANNELS, PCM_SAMPLE_RATE, PCM_SAMPLE_WIDTH, decode_mp3_stream_to_pcm
 from .registry import get_registry
 from .providers.base import ProviderError, VoiceInfo
 
@@ -187,6 +207,299 @@ def _pick_default_provider(reg) -> Optional[str]:
         if prov.enabled:
             return prov.name
     return None
+
+
+# ─── WebSocket real-time streaming ───────────────────────────────────────────
+
+MAX_WS_TEXT = int(os.environ.get("TTS_WS_MAX_TEXT", "10000"))
+DEFAULT_WS_VOICES = {
+    "edge": "zh-CN-YunyangNeural",
+    "mi": "mi-xiaoyou-female",
+}
+SEGMENT_MAX_CHARS = 120
+
+
+def split_text_segments(text: str, max_len: int = SEGMENT_MAX_CHARS) -> list[str]:
+    """Split text into short sentence-level segments for mp3-segments mode.
+
+    Each segment is synthesized independently and returned as a complete,
+    self-contained MP3 file so clients without PCM/WebAudio support (e.g.
+    React Native TrackPlayer) can queue and play them as they arrive.
+    """
+    text = text.strip()
+    if not text:
+        return []
+    sentences = [s.strip() for s in re.split(r"(?<=[。！？!?；;\n])", text) if s.strip()]
+    out: list[str] = []
+    buf = ""
+    for sentence in sentences:
+        if len(sentence) > max_len:
+            if buf:
+                out.append(buf)
+                buf = ""
+            rest = sentence
+            while len(rest) > max_len:
+                cut = -1
+                for i in range(max_len, max_len // 3, -1):
+                    if rest[i - 1] in "，,、：:）)】」』 \t":
+                        cut = i
+                        break
+                if cut <= 0:
+                    cut = max_len
+                out.append(rest[:cut].strip())
+                rest = rest[cut:].strip()
+            if rest:
+                buf = rest
+            continue
+        candidate = (buf + sentence) if buf else sentence
+        if len(candidate) > max_len and buf:
+            out.append(buf)
+            buf = sentence
+        else:
+            buf = candidate
+    if buf:
+        out.append(buf)
+    return [s for s in out if s]
+
+
+def _clamp_float(value, default: float, low: float, high: float) -> float:
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return default
+    if v != v:  # NaN
+        return default
+    return max(low, min(high, v))
+
+
+async def _run_ws_job(send_json, send_bytes, msg: dict) -> None:
+    """Synthesize one job on an accepted WebSocket connection."""
+    job_id = str(msg.get("id") or "job")
+    text = (msg.get("text") or "").strip()
+    fmt = str(msg.get("format") or "pcm").lower()
+    if not text:
+        await send_json({"type": "error", "id": job_id, "message": "text is empty"})
+        return
+    if len(text) > MAX_WS_TEXT:
+        await send_json(
+            {
+                "type": "error",
+                "id": job_id,
+                "message": f"text too long ({len(text)} > {MAX_WS_TEXT}); split into smaller paragraphs",
+            }
+        )
+        return
+
+    reg = get_registry()
+    provider_name = msg.get("provider") or _pick_default_provider(reg)
+    if not provider_name:
+        await send_json({"type": "error", "id": job_id, "message": "No TTS provider available"})
+        return
+    try:
+        prov = reg.get(provider_name)
+    except KeyError:
+        await send_json(
+            {
+                "type": "error",
+                "id": job_id,
+                "message": f"Unknown provider: {provider_name}. Available: {reg.list_names()}",
+            }
+        )
+        return
+    if not prov.enabled:
+        await send_json(
+            {"type": "error", "id": job_id, "message": f"Provider {provider_name} is disabled"}
+        )
+        return
+
+    voice = (str(msg.get("voice") or "")).strip() or DEFAULT_WS_VOICES.get(
+        provider_name, "zh-CN-XiaoxiaoNeural"
+    )
+    rate = _clamp_float(msg.get("rate"), 1.0, 0.25, 4.0)
+    pitch = _clamp_float(msg.get("pitch"), 1.0, 0.0, 2.0)
+    volume = _clamp_float(msg.get("volume"), 1.0, 0.0, 2.0)
+
+    started = time.time()
+    try:
+        if fmt == "mp3-segments":
+            segments = split_text_segments(text)
+            await send_json(
+                {
+                    "type": "start",
+                    "id": job_id,
+                    "format": "mp3-segments",
+                    "segments": len(segments),
+                    "provider": provider_name,
+                    "voice": voice,
+                }
+            )
+            total_bytes = 0
+            for seq, seg in enumerate(segments):
+                audio = await prov.synthesize(
+                    seg,
+                    voice,
+                    rate=rate,
+                    pitch=pitch,
+                    volume=volume,
+                    audio_format="mp3",
+                )
+                if not audio:
+                    continue
+                total_bytes += len(audio)
+                await send_json(
+                    {
+                        "type": "segment",
+                        "id": job_id,
+                        "seq": seq,
+                        "total": len(segments),
+                        "bytes": len(audio),
+                    }
+                )
+                await send_bytes(audio)
+            elapsed = time.time() - started
+            logger.info(
+                "ws mp3-segments provider=%s voice=%s chars=%d segments=%d bytes=%d elapsed=%.2fs",
+                provider_name,
+                voice,
+                len(text),
+                len(segments),
+                total_bytes,
+                elapsed,
+            )
+            await send_json(
+                {
+                    "type": "end",
+                    "id": job_id,
+                    "format": "mp3-segments",
+                    "segments": len(segments),
+                    "bytes": total_bytes,
+                }
+            )
+            return
+
+        # Default: raw PCM s16le mono 24kHz streamed as it is decoded.
+        await send_json(
+            {
+                "type": "start",
+                "id": job_id,
+                "format": "pcm",
+                "sampleRate": PCM_SAMPLE_RATE,
+                "channels": PCM_CHANNELS,
+                "encoding": "s16le",
+                "provider": provider_name,
+                "voice": voice,
+            }
+        )
+        total_bytes = 0
+        async for frame in decode_mp3_stream_to_pcm(
+            prov.synthesize_stream(
+                text,
+                voice,
+                rate=rate,
+                pitch=pitch,
+                volume=volume,
+                audio_format="mp3",
+            ),
+            sample_rate=PCM_SAMPLE_RATE,
+        ):
+            total_bytes += len(frame)
+            await send_bytes(frame)
+        duration_ms = round(total_bytes / (PCM_SAMPLE_RATE * PCM_SAMPLE_WIDTH) * 1000)
+        elapsed = time.time() - started
+        logger.info(
+            "ws pcm provider=%s voice=%s chars=%d bytes=%d durationMs=%d elapsed=%.2fs",
+            provider_name,
+            voice,
+            len(text),
+            total_bytes,
+            duration_ms,
+            elapsed,
+        )
+        await send_json(
+            {
+                "type": "end",
+                "id": job_id,
+                "format": "pcm",
+                "bytes": total_bytes,
+                "durationMs": duration_ms,
+            }
+        )
+    except asyncio.CancelledError:
+        logger.info("ws job cancelled id=%s", job_id)
+        raise
+    except ProviderError as exc:
+        await send_json({"type": "error", "id": job_id, "message": str(exc)})
+    except Exception as exc:  # noqa: BLE001 - surface error to client
+        logger.exception("ws job failed id=%s", job_id)
+        await send_json({"type": "error", "id": job_id, "message": f"TTS stream failed: {exc}"})
+
+
+@app.websocket("/ws/tts")
+async def tts_stream(websocket: WebSocket):
+    await websocket.accept()
+    send_lock = asyncio.Lock()
+
+    async def send_json(payload: dict) -> None:
+        async with send_lock:
+            await websocket.send_json(payload)
+
+    async def send_bytes(data: bytes) -> None:
+        async with send_lock:
+            await websocket.send_bytes(data)
+
+    current_task: Optional[asyncio.Task] = None
+    current_id: Optional[str] = None
+
+    async def cancel_current() -> None:
+        nonlocal current_task, current_id
+        task = current_task
+        if task is None:
+            return
+        current_task = None
+        was_running = not task.done()
+        if was_running:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+        # 仅在真正中断运行中的任务时通知 cancelled；已正常结束的任务不再重复发事件。
+        if was_running and current_id is not None:
+            with contextlib.suppress(Exception):
+                await send_json({"type": "cancelled", "id": current_id})
+        current_id = None
+
+    try:
+        while True:
+            raw = await websocket.receive_text()
+            try:
+                msg = json.loads(raw)
+            except json.JSONDecodeError:
+                await send_json({"type": "error", "message": "invalid JSON message"})
+                continue
+            mtype = msg.get("type")
+            if mtype == "cancel":
+                target = msg.get("id")
+                if target is None or target == current_id:
+                    await cancel_current()
+                continue
+            if mtype == "start":
+                await cancel_current()
+                current_id = str(msg.get("id") or "job")
+                current_task = asyncio.create_task(
+                    _run_ws_job(send_json, send_bytes, msg)
+                )
+                continue
+            await send_json({"type": "error", "message": f"unknown message type: {mtype}"})
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        logger.debug("ws connection ended unexpectedly", exc_info=True)
+    finally:
+        task = current_task
+        current_task = None
+        if task is not None and not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
 
 
 if __name__ == "__main__":

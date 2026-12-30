@@ -527,12 +527,25 @@ export class TtsService {
   private async _recordUsage(userId: string, audioBytes: number, sampleRate = 24000): Promise<void> {
     // Approximate duration: 16-bit mono = 2 bytes/sample.
     const seconds = audioBytes / (sampleRate * 2);
-    const minutes = seconds / 60;
+    await this._addUsageMinutes(userId, seconds / 60);
+  }
+
+  /**
+   * Record TTS usage for a real-time WebSocket stream (already measured in
+   * seconds by the gateway) into the same monthly counter as REST synthesis.
+   */
+  async recordStreamingUsage(userId: string, seconds: number): Promise<void> {
+    if (!userId || seconds <= 0) return;
+    await this._addUsageMinutes(userId, seconds / 60);
+  }
+
+  private async _addUsageMinutes(userId: string, minutes: number): Promise<void> {
     if (minutes < 0.05) return;
 
     const monthKey = new Date().toISOString().slice(0, 7);
     try {
       const u = await this.prisma.user.findUnique({ where: { id: userId } });
+      if (!u) return;
       const prefs = JSON.parse(u?.preferences || '{}');
       const prev = prefs.ttsUsageByMonth?.[monthKey] || 0;
       prefs.ttsUsageByMonth = { ...(prefs.ttsUsageByMonth || {}), [monthKey]: prev + minutes };

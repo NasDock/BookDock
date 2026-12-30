@@ -27,7 +27,10 @@ import { useTTSStore, useThemeStore } from '../stores';
 import { getTtsTheme, spacing, fontSizes, borderRadius } from '../utils/theme';
 import { getCoverImageUrl } from '../services/api';
 import type { RootStackParamList } from '../navigation/types';
-import { synthesizeParagraphAudio, playParagraphAudio } from '../services/ttsAudio';
+import {
+  isTtsStreamCancelled,
+  playParagraphStreamingWithFallback,
+} from '../services/ttsAudio';
 
 interface TTSMiniPlayerProps {
   /** 根导航栈当前顶层路由名，用于全局定位与在听书页隐藏 */
@@ -125,18 +128,24 @@ export function TTSMiniPlayer({ topRouteName }: TTSMiniPlayerProps) {
         if (paragraphs[nextIdx]) {
           try {
             s.setState('loading');
-            const uris = await synthesizeParagraphAudio(book.id, paragraphs[nextIdx], provider, voiceId);
-            await playParagraphAudio(uris, {
-              id: paragraphs[nextIdx].id,
-              title: `${book.title} - ${s.chapterTitle || ''}`,
-              artist: book.author || '未知作者',
-              artwork: getCoverImageUrl(book.coverUrl),
-            });
+            await playParagraphStreamingWithFallback(
+              book.id,
+              paragraphs[nextIdx],
+              provider,
+              voiceId,
+              {
+                id: paragraphs[nextIdx].id,
+                title: `${book.title} - ${s.chapterTitle || ''}`,
+                artist: book.author || '未知作者',
+                artwork: getCoverImageUrl(book.coverUrl),
+              },
+            );
             const latest = useTTSStore.getState();
             latest.setState('playing');
             latest.setCurrentBook(book.id, nextIdx, paragraphs.length);
             await persistMiniProgress(nextIdx);
           } catch (e) {
+            if (isTtsStreamCancelled(e)) return;
             console.error('[TTSMiniPlayer] Auto-advance error:', e);
             useTTSStore.getState().setState('idle');
           }
@@ -180,17 +189,23 @@ export function TTSMiniPlayer({ topRouteName }: TTSMiniPlayerProps) {
     if (paragraphs[prevIdx] && book) {
       try {
         ttsStore.setState('loading');
-        const uris = await synthesizeParagraphAudio(book.id, paragraphs[prevIdx], provider, voiceId);
-        await playParagraphAudio(uris, {
-          id: paragraphs[prevIdx].id,
-          title: `${book.title} - ${ttsStore.chapterTitle || ''}`,
-          artist: book.author || '未知作者',
-          artwork: getCoverImageUrl(book.coverUrl),
-        });
+        await playParagraphStreamingWithFallback(
+          book.id,
+          paragraphs[prevIdx],
+          provider,
+          voiceId,
+          {
+            id: paragraphs[prevIdx].id,
+            title: `${book.title} - ${ttsStore.chapterTitle || ''}`,
+            artist: book.author || '未知作者',
+            artwork: getCoverImageUrl(book.coverUrl),
+          },
+        );
         ttsStore.setState('playing');
         ttsStore.setCurrentBook(book.id, prevIdx, paragraphs.length);
         void persistMiniProgress(prevIdx);
       } catch (e) {
+        if (isTtsStreamCancelled(e)) return;
         console.error('[TTSMiniPlayer] Skip back error:', e);
         ttsStore.setState('idle');
       }
@@ -209,16 +224,23 @@ export function TTSMiniPlayer({ topRouteName }: TTSMiniPlayerProps) {
     if (paragraphs[nextIdx] && book) {
       try {
         ttsStore.setState('loading');
-        const uris = await synthesizeParagraphAudio(book.id, paragraphs[nextIdx], provider, voiceId);
-        await playParagraphAudio(uris, {
-          id: paragraphs[nextIdx].id,
-          title: `${book.title} - ${ttsStore.chapterTitle || ''}`,
-          artist: book.author || '未知作者',
-        });
+        await playParagraphStreamingWithFallback(
+          book.id,
+          paragraphs[nextIdx],
+          provider,
+          voiceId,
+          {
+            id: paragraphs[nextIdx].id,
+            title: `${book.title} - ${ttsStore.chapterTitle || ''}`,
+            artist: book.author || '未知作者',
+            artwork: getCoverImageUrl(book.coverUrl),
+          },
+        );
         ttsStore.setState('playing');
         ttsStore.setCurrentBook(book.id, nextIdx, paragraphs.length);
         void persistMiniProgress(nextIdx);
       } catch (e) {
+        if (isTtsStreamCancelled(e)) return;
         console.error('[TTSMiniPlayer] Skip forward error:', e);
         ttsStore.setState('idle');
       }
