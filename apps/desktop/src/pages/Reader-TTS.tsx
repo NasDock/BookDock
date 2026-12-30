@@ -52,6 +52,7 @@ import React, {
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useThemeStore } from "../stores/authStore";
 import { useTtsPlayEvent } from "../hooks/usePlayEventTracking";
+import { getCoverImageUrl } from "../utils/network";
 import "../tts-player-themes.css";
 
 type PopoverKind = "speed" | "voice" | "settings" | "sleep";
@@ -171,6 +172,10 @@ export default function ReaderTTS() {
     number | "custom"
   >("custom");
   const [customSleepInput, setCustomSleepInput] = useState("");
+  // 底部播放条封面（无封面或加载失败时回退为书名首字）
+  const coverSrc = getCoverImageUrl(book?.coverUrl);
+  const [coverFailed, setCoverFailed] = useState(false);
+  useEffect(() => setCoverFailed(false), [coverSrc]);
 
   // 全局单例：离开页面时播放不中断，mini 播放器可继续控制并跳回本页。
   const manager = getTTSManager();
@@ -1383,7 +1388,17 @@ export default function ReaderTTS() {
       </main>
 
       <footer className="tts-dock">
-        <div className="tts-art">{book.title.charAt(0)}</div>
+        <div className="tts-art">
+          {coverSrc && !coverFailed ? (
+            <img
+              src={coverSrc}
+              alt={book.title || "封面"}
+              onError={() => setCoverFailed(true)}
+            />
+          ) : (
+            book.title.charAt(0)
+          )}
+        </div>
         <div className="tts-info">
           <div className="t1">{chapterTitleDisplay}</div>
           <div className="t2">
