@@ -33,6 +33,8 @@ function buildLibraryRequest(query: LibraryBookQuery, page: number) {
     progress: query.progress && query.progress !== 'all' ? query.progress : undefined,
     sortBy: query.sortBy === 'lastRead' ? 'lastRead' : query.sortBy === 'addedAt' ? 'createdAt' : (query.sortBy || 'createdAt'),
     order: query.order || 'desc',
+    // 列表页不需要 description / metadata 等大字段，精简后可显著减小分页响应体
+    fields: 'summary' as const,
   };
 }
 

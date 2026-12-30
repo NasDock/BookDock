@@ -138,6 +138,43 @@ test('findAll search 同时匹配书名与作者，author 作为独立条件', a
   assert.deepEqual(pageCall.where.author, { contains: '刘慈欣' });
 });
 
+test('findAll fields=summary 返回精简字段，省略 description / metadata 等大字段', async () => {
+  const prisma = {
+    book: {
+      count: makeCount(1, 0, 0),
+      findMany: async (args) => {
+        if (args.include) {
+          return [
+            rawBook('b1', {
+              description: '很长的简介'.repeat(100),
+              metadata: JSON.stringify({ douban: { intro: 'x'.repeat(500) } }),
+            }),
+          ];
+        }
+        return [];
+      },
+    },
+    readingProgress: { findMany: async () => [] },
+  };
+
+  const summary = await createService(prisma).findAll(
+    { page: 1, limit: 200, fields: 'summary' },
+    'u1',
+  );
+  const item = summary.books[0];
+  assert.equal(item.id, 'b1');
+  assert.equal(item.title, 'Book b1');
+  assert.equal(item.fileType, 'epub');
+  assert.equal(item.description, undefined);
+  assert.equal(item.metadata, undefined);
+  assert.equal('metadata' in item, false);
+
+  // 默认（full）仍返回完整字段
+  const full = await createService(prisma).findAll({ page: 1, limit: 200 }, 'u1');
+  assert.ok(full.books[0].description);
+  assert.ok(full.books[0].metadata);
+});
+
 test('findAll sortBy=lastRead 按阅读时间分段拼接分页', async () => {
   const allBooks = [rawBook('b1'), rawBook('b2'), rawBook('b3')];
   const prisma = {

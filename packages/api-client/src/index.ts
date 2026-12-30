@@ -6,9 +6,9 @@ import type {
   PlayEventBatchResult,
   PlayEventInput,
   PlayEventStats,
-} from './annual-report';
+} from './annual-report.ts';
 
-export * from './annual-report';
+export * from './annual-report.ts';
 
 export interface ApiResponse<T = unknown> {
   success: boolean;
@@ -324,6 +324,12 @@ class ApiClient {
     return this.baseURL.replace(/\/api$/, '');
   }
 
+  /** Current auth token (JWT or API key) for transports that cannot set
+   *  an Authorization header, such as WebSocket query tokens. */
+  getToken(): string | null {
+    return this.getAuthToken?.() ?? null;
+  }
+
   /**
    * Convert a server-relative path (e.g. "/covers/abc.jpg") into an
    * absolute URL pointing at the current server. Pass-through if the
@@ -418,6 +424,8 @@ class ApiClient {
     order?: 'asc' | 'desc';
     /** 仅本地书库分页：按当前用户阅读状态过滤 */
     progress?: 'all' | 'unread' | 'reading' | 'completed';
+    /** 响应字段粒度：full 完整字段（默认）；summary 书库列表精简字段（不含 description/metadata 等大字段） */
+    fields?: 'full' | 'summary';
   }): Promise<ApiResponse<PaginatedBooks>> {
     const { data } = await this.client.get('/books', { params });
     return data;
