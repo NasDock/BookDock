@@ -1,0 +1,944 @@
+{
+  "ranAt": "2026-12-29T11:07:23.939Z",
+  "userA": {
+    "id": "d8e755e1-6b05-4ac6-8c83-9b5f8cc5c4ca",
+    "username": "reader2026"
+  },
+  "totals": {
+    "checks": 46,
+    "passed": 46,
+    "failed": 0
+  },
+  "report": {
+    "year": 2026,
+    "generatedAt": "2026-12-29T11:07:23.459Z",
+    "timezoneOffsetMinutes": 480,
+    "dataSource": "playEvent",
+    "notes": [
+      "数据来源：播放事件埋点（append-only），时长为端上实际阅读/播放累计，暂停不计。",
+      "仅统计 BookDock 原生书库，第三方书源不计入。"
+    ],
+    "coverage": {
+      "listen": {
+        "from": "2025-12-31T16:35:00.000Z",
+        "to": "2026-12-31T14:50:00.000Z",
+        "rows": 262,
+        "activeDays": 154
+      },
+      "track": {
+        "from": "2025-12-31T16:35:00.000Z",
+        "to": "2026-12-31T14:50:00.000Z",
+        "rows": 262,
+        "activeDays": 154
+      }
+    },
+    "totals": {
+      "listenMs": 559320000,
+      "listenHours": 155.37,
+      "segments": 262,
+      "activeDays": 154,
+      "distinctAlbums": 5,
+      "distinctArtists": 12,
+      "distinctTracks": 14,
+      "completedCount": 2
+    },
+    "monthly": [
+      {
+        "month": 0,
+        "listenMs": 51120000,
+        "activeDays": 14
+      },
+      {
+        "month": 1,
+        "listenMs": 57660000,
+        "activeDays": 14
+      },
+      {
+        "month": 2,
+        "listenMs": 40440000,
+        "activeDays": 16
+      },
+      {
+        "month": 3,
+        "listenMs": 42960000,
+        "activeDays": 12
+      },
+      {
+        "month": 4,
+        "listenMs": 71880000,
+        "activeDays": 17
+      },
+      {
+        "month": 5,
+        "listenMs": 23580000,
+        "activeDays": 6
+      },
+      {
+        "month": 6,
+        "listenMs": 42180000,
+        "activeDays": 10
+      },
+      {
+        "month": 7,
+        "listenMs": 44400000,
+        "activeDays": 13
+      },
+      {
+        "month": 8,
+        "listenMs": 31140000,
+        "activeDays": 10
+      },
+      {
+        "month": 9,
+        "listenMs": 82200000,
+        "activeDays": 22
+      },
+      {
+        "month": 10,
+        "listenMs": 38280000,
+        "activeDays": 12
+      },
+      {
+        "month": 11,
+        "listenMs": 33480000,
+        "activeDays": 8
+      }
+    ],
+    "hourly": [
+      {
+        "hour": 0,
+        "listenMs": 2280000
+      },
+      {
+        "hour": 1,
+        "listenMs": 2820000
+      },
+      {
+        "hour": 2,
+        "listenMs": 0
+      },
+      {
+        "hour": 3,
+        "listenMs": 0
+      },
+      {
+        "hour": 4,
+        "listenMs": 0
+      },
+      {
+        "hour": 5,
+        "listenMs": 0
+      },
+      {
+        "hour": 6,
+        "listenMs": 1860000
+      },
+      {
+        "hour": 7,
+        "listenMs": 7620000
+      },
+      {
+        "hour": 8,
+        "listenMs": 68760000
+      },
+      {
+        "hour": 9,
+        "listenMs": 23040000
+      },
+      {
+        "hour": 10,
+        "listenMs": 0
+      },
+      {
+        "hour": 11,
+        "listenMs": 0
+      },
+      {
+        "hour": 12,
+        "listenMs": 43680000
+      },
+      {
+        "hour": 13,
+        "listenMs": 53880000
+      },
+      {
+        "hour": 14,
+        "listenMs": 11760000
+      },
+      {
+        "hour": 15,
+        "listenMs": 0
+      },
+      {
+        "hour": 16,
+        "listenMs": 0
+      },
+      {
+        "hour": 17,
+        "listenMs": 0
+      },
+      {
+        "hour": 18,
+        "listenMs": 27000000
+      },
+      {
+        "hour": 19,
+        "listenMs": 0
+      },
+      {
+        "hour": 20,
+        "listenMs": 59460000
+      },
+      {
+        "hour": 21,
+        "listenMs": 80040000
+      },
+      {
+        "hour": 22,
+        "listenMs": 131460000
+      },
+      {
+        "hour": 23,
+        "listenMs": 45660000
+      }
+    ],
+    "weekday": [
+      {
+        "weekday": 0,
+        "listenMs": 102600000,
+        "activeDays": 29
+      },
+      {
+        "weekday": 1,
+        "listenMs": 62100000,
+        "activeDays": 20
+      },
+      {
+        "weekday": 2,
+        "listenMs": 69600000,
+        "activeDays": 17
+      },
+      {
+        "weekday": 3,
+        "listenMs": 68580000,
+        "activeDays": 19
+      },
+      {
+        "weekday": 4,
+        "listenMs": 87060000,
+        "activeDays": 22
+      },
+      {
+        "weekday": 5,
+        "listenMs": 68580000,
+        "activeDays": 18
+      },
+      {
+        "weekday": 6,
+        "listenMs": 100800000,
+        "activeDays": 29
+      }
+    ],
+    "topAlbums": [
+      {
+        "albumId": "col-01",
+        "name": "文学经典",
+        "artist": "余华",
+        "cover": "/covers/book-02.svg",
+        "type": "READING",
+        "listenMs": 202440000,
+        "plays": 97,
+        "firstListenedAt": "2025-12-31T16:35:00.000Z",
+        "lastListenedAt": "2026-12-31T14:50:00.000Z"
+      },
+      {
+        "albumId": "col-02",
+        "name": "科幻星空",
+        "artist": "刘慈欣",
+        "cover": "/covers/book-13.svg",
+        "type": "READING",
+        "listenMs": 134520000,
+        "plays": 61,
+        "firstListenedAt": "2026-01-04T14:41:00.000Z",
+        "lastListenedAt": "2026-11-14T15:56:00.000Z"
+      },
+      {
+        "albumId": "col-05",
+        "name": "温柔治愈",
+        "artist": "史铁生",
+        "cover": "/covers/book-12.svg",
+        "type": "READING",
+        "listenMs": 108120000,
+        "plays": 50,
+        "firstListenedAt": "2026-01-05T10:29:00.000Z",
+        "lastListenedAt": "2026-12-12T01:21:00.000Z"
+      },
+      {
+        "albumId": "col-03",
+        "name": "思想与历史",
+        "artist": "尤瓦尔·赫拉利",
+        "cover": "/covers/book-04.svg",
+        "type": "AUDIOBOOK",
+        "listenMs": 82260000,
+        "plays": 40,
+        "firstListenedAt": "2026-01-06T13:49:00.000Z",
+        "lastListenedAt": "2026-12-24T12:30:00.000Z"
+      },
+      {
+        "albumId": "col-04",
+        "name": "悬疑推理",
+        "artist": "东野圭吾",
+        "cover": "/covers/book-08.svg",
+        "type": "READING",
+        "listenMs": 31980000,
+        "plays": 14,
+        "firstListenedAt": "2026-02-14T13:25:00.000Z",
+        "lastListenedAt": "2026-12-31T13:33:00.000Z"
+      }
+    ],
+    "topArtists": [
+      {
+        "artistId": "author-01",
+        "name": "刘慈欣",
+        "avatar": "/covers/author-01.svg",
+        "plays": 54,
+        "completedCount": 1,
+        "distinctTracks": 2,
+        "listenMs": 121500000
+      },
+      {
+        "artistId": "author-08",
+        "name": "东野圭吾",
+        "avatar": "/covers/author-08.svg",
+        "plays": 30,
+        "completedCount": 0,
+        "distinctTracks": 2,
+        "listenMs": 65700000
+      },
+      {
+        "artistId": "author-02",
+        "name": "余华",
+        "avatar": "/covers/author-02.svg",
+        "plays": 31,
+        "completedCount": 1,
+        "distinctTracks": 1,
+        "listenMs": 60600000
+      },
+      {
+        "artistId": "author-04",
+        "name": "尤瓦尔·赫拉利",
+        "avatar": "/covers/author-04.svg",
+        "plays": 23,
+        "completedCount": 0,
+        "distinctTracks": 1,
+        "listenMs": 48180000
+      },
+      {
+        "artistId": "author-07",
+        "name": "路遥",
+        "avatar": "/covers/author-07.svg",
+        "plays": 23,
+        "completedCount": 0,
+        "distinctTracks": 1,
+        "listenMs": 45780000
+      },
+      {
+        "artistId": "author-05",
+        "name": "圣埃克苏佩里",
+        "avatar": "/covers/author-05.svg",
+        "plays": 17,
+        "completedCount": 0,
+        "distinctTracks": 1,
+        "listenMs": 39600000
+      },
+      {
+        "artistId": "author-03",
+        "name": "加西亚·马尔克斯",
+        "avatar": "/covers/author-03.svg",
+        "plays": 17,
+        "completedCount": 0,
+        "distinctTracks": 1,
+        "listenMs": 37260000
+      },
+      {
+        "artistId": "author-12",
+        "name": "史铁生",
+        "avatar": "/covers/author-12.svg",
+        "plays": 17,
+        "completedCount": 0,
+        "distinctTracks": 1,
+        "listenMs": 34800000
+      },
+      {
+        "artistId": "author-09",
+        "name": "当年明月",
+        "avatar": "/covers/author-09.svg",
+        "plays": 17,
+        "completedCount": 0,
+        "distinctTracks": 1,
+        "listenMs": 34080000
+      },
+      {
+        "artistId": "author-10",
+        "name": "毛姆",
+        "avatar": "/covers/author-10.svg",
+        "plays": 15,
+        "completedCount": 0,
+        "distinctTracks": 1,
+        "listenMs": 30120000
+      },
+      {
+        "artistId": "author-06",
+        "name": "钱锺书",
+        "avatar": "/covers/author-06.svg",
+        "plays": 11,
+        "completedCount": 0,
+        "distinctTracks": 1,
+        "listenMs": 28680000
+      },
+      {
+        "artistId": "author-11",
+        "name": "乔治·奥威尔",
+        "avatar": "/covers/author-11.svg",
+        "plays": 7,
+        "completedCount": 0,
+        "distinctTracks": 1,
+        "listenMs": 13020000
+      }
+    ],
+    "topTracks": [
+      {
+        "trackId": "book-01",
+        "name": "三体",
+        "artist": "刘慈欣",
+        "album": "科幻星空",
+        "cover": "/covers/book-01.svg",
+        "type": "READING",
+        "duration": 100,
+        "plays": 28,
+        "completedCount": 0,
+        "listenMs": 63840000,
+        "lastPlayedAt": "2026-11-14T15:56:00.000Z"
+      },
+      {
+        "trackId": "book-02",
+        "name": "活着",
+        "artist": "余华",
+        "album": "文学经典",
+        "cover": "/covers/book-02.svg",
+        "type": "AUDIOBOOK",
+        "duration": 100,
+        "plays": 31,
+        "completedCount": 1,
+        "listenMs": 60600000,
+        "lastPlayedAt": "2026-12-31T14:50:00.000Z"
+      },
+      {
+        "trackId": "book-13",
+        "name": "三体II·黑暗森林",
+        "artist": "刘慈欣",
+        "album": "科幻星空",
+        "cover": "/covers/book-13.svg",
+        "type": "AUDIOBOOK",
+        "duration": 100,
+        "plays": 26,
+        "completedCount": 1,
+        "listenMs": 57660000,
+        "lastPlayedAt": "2026-10-29T13:04:00.000Z"
+      },
+      {
+        "trackId": "book-04",
+        "name": "人类简史",
+        "artist": "尤瓦尔·赫拉利",
+        "album": "思想与历史",
+        "cover": "/covers/book-04.svg",
+        "type": "AUDIOBOOK",
+        "duration": 100,
+        "plays": 23,
+        "completedCount": 0,
+        "listenMs": 48180000,
+        "lastPlayedAt": "2026-12-24T12:30:00.000Z"
+      },
+      {
+        "trackId": "book-07",
+        "name": "平凡的世界",
+        "artist": "路遥",
+        "album": "文学经典",
+        "cover": "/covers/book-07.svg",
+        "type": "READING",
+        "duration": 100,
+        "plays": 23,
+        "completedCount": 0,
+        "listenMs": 45780000,
+        "lastPlayedAt": "2026-12-28T14:31:00.000Z"
+      },
+      {
+        "trackId": "book-05",
+        "name": "小王子",
+        "artist": "圣埃克苏佩里",
+        "album": "温柔治愈",
+        "cover": "/covers/book-05.svg",
+        "type": "READING",
+        "duration": 100,
+        "plays": 17,
+        "completedCount": 0,
+        "listenMs": 39600000,
+        "lastPlayedAt": "2026-12-11T12:34:00.000Z"
+      },
+      {
+        "trackId": "book-03",
+        "name": "百年孤独",
+        "artist": "加西亚·马尔克斯",
+        "album": "文学经典",
+        "cover": "/covers/book-03.svg",
+        "type": "READING",
+        "duration": 100,
+        "plays": 17,
+        "completedCount": 0,
+        "listenMs": 37260000,
+        "lastPlayedAt": "2026-12-25T05:46:00.000Z"
+      },
+      {
+        "trackId": "book-12",
+        "name": "我与地坛",
+        "artist": "史铁生",
+        "album": "温柔治愈",
+        "cover": "/covers/book-12.svg",
+        "type": "READING",
+        "duration": 100,
+        "plays": 17,
+        "completedCount": 0,
+        "listenMs": 34800000,
+        "lastPlayedAt": "2026-12-11T04:38:00.000Z"
+      },
+      {
+        "trackId": "book-09",
+        "name": "明朝那些事儿",
+        "artist": "当年明月",
+        "album": "思想与历史",
+        "cover": "/covers/book-09.svg",
+        "type": "AUDIOBOOK",
+        "duration": 100,
+        "plays": 17,
+        "completedCount": 0,
+        "listenMs": 34080000,
+        "lastPlayedAt": "2026-12-11T01:02:00.000Z"
+      },
+      {
+        "trackId": "book-14",
+        "name": "解忧杂货店",
+        "artist": "东野圭吾",
+        "album": "温柔治愈",
+        "cover": "/covers/book-14.svg",
+        "type": "AUDIOBOOK",
+        "duration": 100,
+        "plays": 16,
+        "completedCount": 0,
+        "listenMs": 33720000,
+        "lastPlayedAt": "2026-12-12T01:21:00.000Z"
+      },
+      {
+        "trackId": "book-08",
+        "name": "白夜行",
+        "artist": "东野圭吾",
+        "album": "悬疑推理",
+        "cover": "/covers/book-08.svg",
+        "type": "READING",
+        "duration": 100,
+        "plays": 14,
+        "completedCount": 0,
+        "listenMs": 31980000,
+        "lastPlayedAt": "2026-12-31T13:33:00.000Z"
+      },
+      {
+        "trackId": "book-10",
+        "name": "月亮与六便士",
+        "artist": "毛姆",
+        "album": "文学经典",
+        "cover": "/covers/book-10.svg",
+        "type": "READING",
+        "duration": 100,
+        "plays": 15,
+        "completedCount": 0,
+        "listenMs": 30120000,
+        "lastPlayedAt": "2026-12-06T10:41:00.000Z"
+      },
+      {
+        "trackId": "book-06",
+        "name": "围城",
+        "artist": "钱锺书",
+        "album": "文学经典",
+        "cover": "/covers/book-06.svg",
+        "type": "READING",
+        "duration": 100,
+        "plays": 11,
+        "completedCount": 0,
+        "listenMs": 28680000,
+        "lastPlayedAt": "2026-12-06T04:11:00.000Z"
+      },
+      {
+        "trackId": "book-11",
+        "name": "1984",
+        "artist": "乔治·奥威尔",
+        "album": "科幻星空",
+        "cover": "/covers/book-11.svg",
+        "type": "AUDIOBOOK",
+        "duration": 100,
+        "plays": 7,
+        "completedCount": 0,
+        "listenMs": 13020000,
+        "lastPlayedAt": "2026-11-04T13:46:00.000Z"
+      }
+    ],
+    "tracksUnordered": false,
+    "byType": [
+      {
+        "type": "READING",
+        "listenMs": 369660000,
+        "plays": 174
+      },
+      {
+        "type": "AUDIOBOOK",
+        "listenMs": 189660000,
+        "plays": 88
+      }
+    ],
+    "byDevice": [
+      {
+        "deviceName": "BookDock Desktop #a1b2",
+        "plays": 148,
+        "completedCount": 2,
+        "listenMs": 315120000
+      },
+      {
+        "deviceName": "BookDock Mobile #9f3c",
+        "plays": 89,
+        "completedCount": 0,
+        "listenMs": 190080000
+      },
+      {
+        "deviceName": "BookDock Harmony #7d21",
+        "plays": 25,
+        "completedCount": 0,
+        "listenMs": 54120000
+      }
+    ],
+    "extremes": {
+      "firstAlbum": {
+        "albumId": "col-01",
+        "name": "文学经典",
+        "artist": "余华",
+        "cover": "/covers/book-02.svg",
+        "type": "READING",
+        "listenMs": 202440000,
+        "plays": 97,
+        "firstListenedAt": "2025-12-31T16:35:00.000Z",
+        "lastListenedAt": "2026-12-31T14:50:00.000Z"
+      },
+      "latestNightTrack": {
+        "trackId": "book-01",
+        "name": "三体",
+        "artist": "刘慈欣",
+        "album": "科幻星空",
+        "cover": "/covers/book-01.svg",
+        "type": "READING",
+        "duration": 100,
+        "plays": 1,
+        "completedCount": 0,
+        "listenMs": 2820000,
+        "lastPlayedAt": "2026-03-14T17:23:00.000Z"
+      },
+      "earliestMorningTrack": {
+        "trackId": "book-12",
+        "name": "我与地坛",
+        "artist": "史铁生",
+        "album": "温柔治愈",
+        "cover": "/covers/book-12.svg",
+        "type": "READING",
+        "duration": 100,
+        "plays": 1,
+        "completedCount": 0,
+        "listenMs": 1860000,
+        "lastPlayedAt": "2026-05-19T22:12:00.000Z"
+      }
+    }
+  },
+  "checks": [
+    {
+      "id": "DB-1",
+      "name": "测试库写入 12 位作者（带头像）",
+      "pass": true,
+      "detail": "authors=12"
+    },
+    {
+      "id": "AUTH-1",
+      "name": "注册并登录 reader2026",
+      "pass": true,
+      "detail": "userId=d8e755e1-6b05-4ac6-8c83-9b5f8cc5c4ca"
+    },
+    {
+      "id": "AUTH-2",
+      "name": "首个用户自动成为 admin",
+      "pass": true,
+      "detail": "role=admin"
+    },
+    {
+      "id": "AUTH-3",
+      "name": "未带 token 访问年度报告返回 401",
+      "pass": true,
+      "detail": "status=401"
+    },
+    {
+      "id": "AUTH-4",
+      "name": "未带 token 上报埋点返回 401",
+      "pass": true,
+      "detail": "status=401"
+    },
+    {
+      "id": "INGEST-1",
+      "name": "第 1 批 200 条全部接收",
+      "pass": true,
+      "detail": "{\"accepted\":200,\"duplicated\":0,\"rejected\":0,\"deviceDowngraded\":0,\"errors\":[]}"
+    },
+    {
+      "id": "INGEST-2",
+      "name": "第 2 批 62 条全部接收",
+      "pass": true,
+      "detail": "{\"accepted\":62,\"duplicated\":0,\"rejected\":0,\"deviceDowngraded\":0,\"errors\":[]}"
+    },
+    {
+      "id": "INGEST-3",
+      "name": "262 条上报耗时",
+      "pass": true,
+      "detail": "25ms（含 HTTP 往返）"
+    },
+    {
+      "id": "INGEST-4",
+      "name": "重复上报 50 条全部判重且不改写原数据",
+      "pass": true,
+      "detail": "{\"accepted\":0,\"duplicated\":50,\"rejected\":0,\"deviceDowngraded\":0,\"errors\":[]}"
+    },
+    {
+      "id": "INGEST-5",
+      "name": "批内去重 / 非法条目拒收 / playedMs 截断 / progress 负值归零",
+      "pass": true,
+      "detail": "{\"accepted\":2,\"duplicated\":1,\"rejected\":3,\"deviceDowngraded\":0,\"errors\":[\"第 3 条缺少 eventUuid\",\"第 4 条不是对象\",\"第 5 条不是对象\"]}"
+    },
+    {
+      "id": "INGEST-6",
+      "name": "请求体结构非法返回 400",
+      "pass": true,
+      "detail": "status=400 body={\"success\":false,\"statusCode\":400,\"error\":\"Bad Request\",\"message\":\"请求体需为事件数组或 { events: [...] }\",\"timestamp\":\"2026-12-29T11:07:23.437Z\"}"
+    },
+    {
+      "id": "INGEST-7",
+      "name": "单批 205 条截断为 200 并给出错误提示",
+      "pass": true,
+      "detail": "{\"accepted\":200,\"errors\":[\"单批最多 200 条，已截断 5 条\"]}"
+    },
+    {
+      "id": "INGEST-8",
+      "name": "落库 playedMs 截断为 24h、progressStart 归零、completed 按 95% 重算",
+      "pass": true,
+      "detail": "{\"playedMs\":86400000,\"progressStart\":0,\"completed\":true,\"progressEnd\":96}"
+    },
+    {
+      "id": "STATS-1",
+      "name": "stats totalEvents=262",
+      "pass": true,
+      "detail": "totalEvents=262"
+    },
+    {
+      "id": "STATS-2",
+      "name": "stats totalPlayedMs 与造数一致",
+      "pass": true,
+      "detail": "api=559320000 expect=559320000"
+    },
+    {
+      "id": "STATS-3",
+      "name": "stats distinctTracks=14 / completedCount 一致",
+      "pass": true,
+      "detail": "tracks=14 completed=2/2"
+    },
+    {
+      "id": "STATS-4",
+      "name": "stats byClient 3 类、byDevice 3 台、byDay 有数据",
+      "pass": true,
+      "detail": "clients=desktop,mobile,hm devices=3 days=157"
+    },
+    {
+      "id": "REPORT-1",
+      "name": "GET /annual-report/2026 返回 200 + success",
+      "pass": true,
+      "detail": "status=200 cost=6ms"
+    },
+    {
+      "id": "REPORT-2",
+      "name": "dataSource=playEvent",
+      "pass": true,
+      "detail": "dataSource=playEvent"
+    },
+    {
+      "id": "REPORT-3",
+      "name": "totals.listenMs 与原始事件求和一致",
+      "pass": true,
+      "detail": "api=559320000 expect=559320000 (155.4h)"
+    },
+    {
+      "id": "REPORT-4",
+      "name": "totals.segments=262 / activeDays 一致",
+      "pass": true,
+      "detail": "segments=262 activeDays=154/154"
+    },
+    {
+      "id": "REPORT-5",
+      "name": "distinctTracks=14 / distinctArtists=12 / distinctAlbums=5",
+      "pass": true,
+      "detail": "{\"tracks\":14,\"artists\":12,\"albums\":5}"
+    },
+    {
+      "id": "REPORT-6",
+      "name": "completedCount 与 progressEnd>=95 一致",
+      "pass": true,
+      "detail": "api=2 expect=2"
+    },
+    {
+      "id": "REPORT-7",
+      "name": "月/时/星期分布求和均等于总时长",
+      "pass": true,
+      "detail": "month=559320000 hour=559320000 weekday=559320000"
+    },
+    {
+      "id": "REPORT-8",
+      "name": "峰值月=10 月、峰值时段=22 点、峰值星期=周日",
+      "pass": true,
+      "detail": "month=10 hour=22 weekday=0"
+    },
+    {
+      "id": "REPORT-9",
+      "name": "topTracks[0]=三体、topArtists[0]=刘慈欣、topAlbums[0]=文学经典",
+      "pass": true,
+      "detail": "{\"track\":\"三体\",\"artist\":\"刘慈欣\",\"album\":\"文学经典\"}"
+    },
+    {
+      "id": "REPORT-10",
+      "name": "topArtists 头像通过 Author.avatarUrl 关联成功",
+      "pass": true,
+      "detail": "avatars=/covers/author-01.svg | /covers/author-08.svg | /covers/author-02.svg"
+    },
+    {
+      "id": "REPORT-11",
+      "name": "年度之最：第一本书单=文学经典、最晚深夜=03-15 01:23《三体》、最早清晨=05-20 06:12《我与地坛》",
+      "pass": true,
+      "detail": "{\"firstAlbum\":{\"albumId\":\"col-01\",\"name\":\"文学经典\",\"artist\":\"余华\",\"cover\":\"/covers/book-02.svg\",\"type\":\"READING\",\"listenMs\":202440000,\"plays\":97,\"firstListenedAt\":\"2025-12-31T16:35:00.000Z\",\"lastListenedAt\":\"2026-12-31T14:50:00.000Z\"},\"latestNightTrack\":{\"trackId\":\"book-01\",\"name\":\"三体\",\"artist\":\"刘慈欣\",\"album\":\"科幻星空\",\"cover\":\"/covers/book-01.svg\",\"type\":\"READING\",\"duration\":100,\"plays\":1,\"completedCount\":0,\"listenMs\":28200"
+    },
+    {
+      "id": "REPORT-12",
+      "name": "byType 含 READING 与 AUDIOBOOK 两项且求和等于总时长",
+      "pass": true,
+      "detail": "[{\"type\":\"READING\",\"listenMs\":369660000,\"plays\":174},{\"type\":\"AUDIOBOOK\",\"listenMs\":189660000,\"plays\":88}]"
+    },
+    {
+      "id": "REPORT-13",
+      "name": "byDevice 3 台设备且求和等于总时长",
+      "pass": true,
+      "detail": "BookDock Desktop #a1b2:148次 / BookDock Mobile #9f3c:89次 / BookDock Harmony #7d21:25次"
+    },
+    {
+      "id": "REPORT-14",
+      "name": "coverage.from/to 落在 2026 年边界内",
+      "pass": true,
+      "detail": "{\"from\":\"2025-12-31T16:35:00.000Z\",\"to\":\"2026-12-31T14:50:00.000Z\",\"rows\":262,\"activeDays\":154}"
+    },
+    {
+      "id": "REPORT-15",
+      "name": "notes 含数据来源说明",
+      "pass": true,
+      "detail": "数据来源：播放事件埋点（append-only），时长为端上实际阅读/播放累计，暂停不计。 | 仅统计 BookDock 原生书库，第三方书源不计入。"
+    },
+    {
+      "id": "CACHE-1",
+      "name": "同参数二次请求命中缓存（generatedAt 相同）",
+      "pass": true,
+      "detail": "generatedAt=2026-12-29T11:07:23.459Z"
+    },
+    {
+      "id": "TZ-1",
+      "name": "tzOffset=0 重新计算（跨年边界事件被切出，segments=261）",
+      "pass": true,
+      "detail": "segments=261 listenMs=557040000"
+    },
+    {
+      "id": "PARAM-1",
+      "name": "topLimit=3 截断榜单但总量不变",
+      "pass": true,
+      "detail": "tracks=3"
+    },
+    {
+      "id": "PARAM-2",
+      "name": "excludeDeviceNames 在 playEvent 模式按设计不生效（legacy 无设备字段，当前为 no-op）",
+      "pass": true,
+      "detail": "listenMs=559320000 byDevice=3"
+    },
+    {
+      "id": "PARAM-3",
+      "name": "年份 1999 被 clamp 到 2000 且返回空报告",
+      "pass": true,
+      "detail": "year=2000 listenMs=0"
+    },
+    {
+      "id": "PARAM-4",
+      "name": "年份非数字回退当前年份 2026",
+      "pass": true,
+      "detail": "year=2026"
+    },
+    {
+      "id": "PARAM-5",
+      "name": "tzOffset 越界被 clamp 到 840（UTC+14）",
+      "pass": true,
+      "detail": "tz=840"
+    },
+    {
+      "id": "ISOLATION-1",
+      "name": "其他用户看不到 reader2026 的数据（埋点仅 2+200 条）",
+      "pass": true,
+      "detail": "segments=202 listenMs=100680000"
+    },
+    {
+      "id": "LEGACY-1",
+      "name": "无埋点用户走 legacy 数据源",
+      "pass": true,
+      "detail": "dataSource=legacy"
+    },
+    {
+      "id": "LEGACY-2",
+      "name": "ReadingSession 按 ≤30s 间隔/同书合并为阅读段，总时长=600s",
+      "pass": true,
+      "detail": "{\"listenMs\":600000,\"segments\":4,\"activeDays\":3}"
+    },
+    {
+      "id": "LEGACY-3",
+      "name": "legacy 榜单映射：书单=旧日书单 / 作者=沈从文 / 书籍=边城",
+      "pass": true,
+      "detail": "{\"album\":\"旧日书单\",\"artist\":\"沈从文\",\"track\":\"边城\"}"
+    },
+    {
+      "id": "LEGACY-4",
+      "name": "legacy 数据源使用真实时长可排名（tracksUnordered=false）且 notes 说明阅读会话口径",
+      "pass": true,
+      "detail": "tracksUnordered=false notes=3"
+    },
+    {
+      "id": "MIXED-1",
+      "name": "legacy + playEvent 合并为 mixed 数据源",
+      "pass": true,
+      "detail": "dataSource=mixed"
+    },
+    {
+      "id": "MIXED-2",
+      "name": "mixed 总时长 = 埋点 30min + legacy 10min，活跃天数 2",
+      "pass": true,
+      "detail": "{\"listenMs\":2400000,\"activeDays\":2,\"segments\":2}"
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "01-mini-player-with-cover.png": {
+    "width": 2880,
+    "height": 1800
+  },
+  "01-mini-player-with-cover-bar.png": {
+    "width": 2880,
+    "height": 134
+  },
+  "02-mini-player-paused.png": {
+    "width": 2880,
+    "height": 1800
+  },
+  "03-back-to-tts-playing.png": {
+    "width": 2880,
+    "height": 1800
+  },
+  "04-mini-player-no-cover.png": {
+    "width": 2880,
+    "height": 1800
+  },
+  "04-mini-player-no-cover-bar.png": {
+    "width": 2880,
+    "height": 134
+  },
+  "05-mini-player-broken-cover.png": {
+    "width": 2880,
+    "height": 1800
+  },
+  "05-mini-player-broken-cover-bar.png": {
+    "width": 2880,
+    "height": 134
+  }
+}

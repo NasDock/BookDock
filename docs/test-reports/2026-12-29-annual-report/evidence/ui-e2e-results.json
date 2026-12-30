@@ -1,0 +1,270 @@
+{
+  "checks": [
+    {
+      "id": "UI-1",
+      "name": "直接访问 /annual-report 自动恢复登录并渲染",
+      "pass": true,
+      "detail": "sections=11 load=1066ms"
+    },
+    {
+      "id": "UI-2",
+      "name": "渲染页数 = 11（11 个维度全有数据）",
+      "pass": true,
+      "detail": "sections=11"
+    },
+    {
+      "id": "UI-3",
+      "name": "顶部悬浮栏显示「2026 · 1 / 11」与保存按钮",
+      "pass": true,
+      "detail": "返回 2026 · 1 / 11 保存当前页 保存长图"
+    },
+    {
+      "id": "UI-PAGE-1",
+      "name": "第 1 页 封面（封面）",
+      "pass": true,
+      "detail": "BOOKDOCK · 年度报告\n2026\n你的阅读，这一年\n生成于 12-29 "
+    },
+    {
+      "id": "UI-PAGE-2",
+      "name": "第 2 页 总量：你一共读了 155 小时 22 分钟",
+      "pass": true,
+      "detail": "header=\"返回 2026 · 2 / 11 保存当前页 保存长图\""
+    },
+    {
+      "id": "UI-PAGE-3",
+      "name": "第 3 页 月度：阅读高峰在 10 月",
+      "pass": true,
+      "detail": "header=\"返回 2026 · 3 / 11 保存当前页 保存长图\""
+    },
+    {
+      "id": "UI-PAGE-4",
+      "name": "第 4 页 时段：最常在 22 点阅读",
+      "pass": true,
+      "detail": "header=\"返回 2026 · 4 / 11 保存当前页 保存长图\""
+    },
+    {
+      "id": "UI-PAGE-5",
+      "name": "第 5 页 星期：周日读得最多",
+      "pass": true,
+      "detail": "header=\"返回 2026 · 5 / 11 保存当前页 保存长图\""
+    },
+    {
+      "id": "UI-PAGE-6",
+      "name": "第 6 页 书单榜：最常读的书单",
+      "pass": true,
+      "detail": "header=\"返回 2026 · 6 / 11 保存当前页 保存长图\""
+    },
+    {
+      "id": "UI-PAGE-7",
+      "name": "第 7 页 作者榜：最常读的作者",
+      "pass": true,
+      "detail": "header=\"返回 2026 · 7 / 11 保存当前页 保存长图\""
+    },
+    {
+      "id": "UI-PAGE-8",
+      "name": "第 8 页 书籍榜：最常读的书",
+      "pass": true,
+      "detail": "header=\"返回 2026 · 8 / 11 保存当前页 保存长图\""
+    },
+    {
+      "id": "UI-PAGE-9",
+      "name": "第 9 页 构成：阅读与听书，都是你的故事",
+      "pass": true,
+      "detail": "header=\"返回 2026 · 9 / 11 保存当前页 保存长图\""
+    },
+    {
+      "id": "UI-PAGE-10",
+      "name": "第 10 页 年度之最：那些特别的时间",
+      "pass": true,
+      "detail": "header=\"返回 2026 · 10 / 11 保存当前页 保存长图\""
+    },
+    {
+      "id": "UI-PAGE-11",
+      "name": "第 11 页 数据说明：关于这份报告",
+      "pass": true,
+      "detail": "header=\"返回 2026 · 11 / 11 保存当前页 保存长图\""
+    },
+    {
+      "id": "UI-4",
+      "name": "榜单封面/作者头像图片全部加载成功",
+      "pass": true,
+      "detail": "{\"total\":17,\"loaded\":17,\"broken\":[]}"
+    },
+    {
+      "id": "UI-5",
+      "name": "键盘翻页：Home→1、ArrowDown→2、ArrowUp→1、End→11",
+      "pass": true,
+      "detail": "home=true down=true up=true end=true"
+    },
+    {
+      "id": "UI-6",
+      "name": "右侧页码圆点点击第 3 页生效",
+      "pass": true,
+      "detail": "返回 2026 · 3 / 11 保存当前页 保存长图"
+    },
+    {
+      "id": "UI-7",
+      "name": "保存当前页导出 PNG（720×1080）",
+      "pass": true,
+      "detail": "file=bookdock-annual-2026-1.png 720x1080 bytes=614822"
+    },
+    {
+      "id": "UI-8",
+      "name": "保存长图导出 PNG（720×11880，11 页拼接）",
+      "pass": true,
+      "detail": "file=bookdock-annual-2026-long.png 720x11880 bytes=7255296 cost=1091ms"
+    },
+    {
+      "id": "UI-9",
+      "name": "接口异常时展示错误态与「返回 / 重试」按钮",
+      "pass": true,
+      "detail": "Request failed with status code 500 返回 重试"
+    },
+    {
+      "id": "UI-10",
+      "name": "页面无 JS 运行时异常",
+      "pass": true,
+      "detail": "0 pageerror"
+    }
+  ],
+  "pages": [
+    {
+      "index": 1,
+      "text": "BOOKDOCK · 年度报告\n2026\n你的阅读，这一年\n生成于 12-29 19:07",
+      "kicker": "",
+      "h1": "",
+      "nums": "",
+      "header": "返回 2026 · 1 / 11 保存当前页 保存长图",
+      "file": "evidence/page-01-cover.png",
+      "bytes": 439006
+    },
+    {
+      "index": 2,
+      "text": "这一年\n你一共读了 155 小时 22 分钟\n\n相当于连续阅读 6.5 天。\n\n154\n活跃天数\n14\n书籍\n262\n阅读片段\n2 / 11",
+      "kicker": "",
+      "h1": "你一共读了 155 小时 22 分钟",
+      "nums": "2 / 11",
+      "header": "返回 2026 · 2 / 11 保存当前页 保存长图",
+      "file": "evidence/page-02-totals.png",
+      "bytes": 530803
+    },
+    {
+      "index": 3,
+      "text": "月度分布\n阅读高峰在 10 月\n\n这个月你一共读了 22 小时 50 分钟。\n\n1月\n2月\n3月\n4月\n5月\n6月\n7月\n8月\n9月\n10月\n11月\n12月\n3 / 11",
+      "kicker": "",
+      "h1": "阅读高峰在 10 月",
+      "nums": "3 / 11",
+      "header": "返回 2026 · 3 / 11 保存当前页 保存长图",
+      "file": "evidence/page-03-monthly.png",
+      "bytes": 669144
+    },
+    {
+      "index": 4,
+      "text": "时段分布\n最常在 22 点阅读\n\n这个时段累计 36 小时 31 分钟。\n\n0\n6\n12\n18\n4 / 11",
+      "kicker": "",
+      "h1": "最常在 22 点阅读",
+      "nums": "4 / 11",
+      "header": "返回 2026 · 4 / 11 保存当前页 保存长图",
+      "file": "evidence/page-04-hourly.png",
+      "bytes": 535429
+    },
+    {
+      "index": 5,
+      "text": "星期分布\n周日读得最多\n\n周日累计 28 小时 30 分钟。\n\n周日\n28 小时 30 分钟\n周一\n17 小时 15 分钟\n周二\n19 小时 20 分钟\n周三\n19 小时 3 分钟\n周四\n24 小时 11 分钟\n周五\n19 小时 3 分钟\n周六\n28 小时\n5 / 11",
+      "kicker": "",
+      "h1": "周日读得最多",
+      "nums": "5 / 11",
+      "header": "返回 2026 · 5 / 11 保存当前页 保存长图",
+      "file": "evidence/page-05-weekday.png",
+      "bytes": 600158
+    },
+    {
+      "index": 6,
+      "text": "书单榜\n最常读的书单\n\n总有些书单，陪你走了很远。\n\n1\n文学经典\n余华\n3374 分钟\n2\n科幻星空\n刘慈欣\n2242 分钟\n3\n温柔治愈\n史铁生\n1802 分钟\n4\n思想与历史\n尤瓦尔·赫拉利\n1371 分钟\n5\n悬疑推理\n东野圭吾\n533 分钟\n6 / 11",
+      "kicker": "",
+      "h1": "最常读的书单",
+      "nums": "6 / 11",
+      "header": "返回 2026 · 6 / 11 保存当前页 保存长图",
+      "file": "evidence/page-06-top-albums.png",
+      "bytes": 643091
+    },
+    {
+      "index": 7,
+      "text": "作者榜\n最常读的作者\n\n这些名字，构成了你的这一年。\n\n1\n刘慈欣\n33 小时 45 分钟 · 2 本\n54 段\n2\n东野圭吾\n18 小时 15 分钟 · 2 本\n30 段\n3\n余华\n16 小时 50 分钟 · 1 本\n31 段\n4\n尤瓦尔·赫拉利\n13 小时 23 分钟 · 1 本\n23 段\n5\n路遥\n12 小时 43 分钟 · 1 本\n23 段\n6\n圣埃克苏佩里\n11 小时 · 1 本\n17 段\n7 / 11",
+      "kicker": "",
+      "h1": "最常读的作者",
+      "nums": "7 / 11",
+      "header": "返回 2026 · 7 / 11 保存当前页 保存长图",
+      "file": "evidence/page-07-top-artists.png",
+      "bytes": 688419
+    },
+    {
+      "index": 8,
+      "text": "书籍榜\n最常读的书\n\n翻得最多的那几本，值得再读一遍。\n\n1\n三体\n刘慈欣\n1064 分钟\n2\n活着\n余华\n1010 分钟\n3\n三体II·黑暗森林\n刘慈欣\n961 分钟\n4\n人类简史\n尤瓦尔·赫拉利\n803 分钟\n5\n平凡的世界\n路遥\n763 分钟\n6\n小王子\n圣埃克苏佩里\n660 分钟\n8 / 11",
+      "kicker": "",
+      "h1": "最常读的书",
+      "nums": "8 / 11",
+      "header": "返回 2026 · 8 / 11 保存当前页 保存长图",
+      "file": "evidence/page-08-top-tracks.png",
+      "bytes": 718313
+    },
+    {
+      "index": 9,
+      "text": "阅读构成\n阅读与听书，都是你的故事\n\n共阅读 14 本书，跨越 154 天。\n\n阅读\n102 小时 41 分钟\n听书\n52 小时 41 分钟\n设备\nBookDock Desktop #a1b2 · 148 条记录\nBookDock Mobile #9f3c · 89 条记录\nBookDock Harmony #7d21 · 25 条记录\n9 / 11",
+      "kicker": "",
+      "h1": "阅读与听书，都是你的故事",
+      "nums": "9 / 11",
+      "header": "返回 2026 · 9 / 11 保存当前页 保存长图",
+      "file": "evidence/page-09-composition.png",
+      "bytes": 676159
+    },
+    {
+      "index": 10,
+      "text": "年度之最\n那些特别的时间\n\n有些书，遇见的时机刚刚好。\n\n第一本书单\n文学经典\n从 01-01 00:35 开始\n最晚的深夜\n三体\n在 03-15 01:23 读到深夜\n最早的清晨\n我与地坛\n在 05-20 06:12 开始阅读\n10 / 11",
+      "kicker": "",
+      "h1": "那些特别的时间",
+      "nums": "10 / 11",
+      "header": "返回 2026 · 10 / 11 保存当前页 保存长图",
+      "file": "evidence/page-10-extremes.png",
+      "bytes": 682341
+    },
+    {
+      "index": 11,
+      "text": "数据说明\n关于这份报告\n•\n数据来源：播放事件埋点（append-only），时长为端上实际阅读/播放累计，暂停不计。\n•\n仅统计 BookDock 原生书库，第三方书源不计入。\n本报告数据归原权利人所有，仅供个人回顾使用。\n数据覆盖：01-01 00:35 ~ 12-31 22:50 · 仅统计 BookDock 原生书库\n11 / 11",
+      "kicker": "",
+      "h1": "关于这份报告",
+      "nums": "11 / 11",
+      "header": "返回 2026 · 11 / 11 保存当前页 保存长图",
+      "file": "evidence/page-11-notes.png",
+      "bytes": 705951
+    }
+  ],
+  "shots": [
+    "/Users/yanshili/me/projects/BookDock/docs/test-reports/2026-12-29-annual-report/evidence/page-01-cover.png",
+    "/Users/yanshili/me/projects/BookDock/docs/test-reports/2026-12-29-annual-report/evidence/page-02-totals.png",
+    "/Users/yanshili/me/projects/BookDock/docs/test-reports/2026-12-29-annual-report/evidence/page-03-monthly.png",
+    "/Users/yanshili/me/projects/BookDock/docs/test-reports/2026-12-29-annual-report/evidence/page-04-hourly.png",
+    "/Users/yanshili/me/projects/BookDock/docs/test-reports/2026-12-29-annual-report/evidence/page-05-weekday.png",
+    "/Users/yanshili/me/projects/BookDock/docs/test-reports/2026-12-29-annual-report/evidence/page-06-top-albums.png",
+    "/Users/yanshili/me/projects/BookDock/docs/test-reports/2026-12-29-annual-report/evidence/page-07-top-artists.png",
+    "/Users/yanshili/me/projects/BookDock/docs/test-reports/2026-12-29-annual-report/evidence/page-08-top-tracks.png",
+    "/Users/yanshili/me/projects/BookDock/docs/test-reports/2026-12-29-annual-report/evidence/page-09-composition.png",
+    "/Users/yanshili/me/projects/BookDock/docs/test-reports/2026-12-29-annual-report/evidence/page-10-extremes.png",
+    "/Users/yanshili/me/projects/BookDock/docs/test-reports/2026-12-29-annual-report/evidence/page-11-notes.png"
+  ],
+  "imgStats": {
+    "total": 17,
+    "loaded": 17,
+    "broken": []
+  },
+  "apiCalls": [
+    "200 GET /api/auth/me",
+    "200 GET /api/auth/me",
+    "200 GET /api/annual-report/2026?tzOffset=480&topLimit=20",
+    "200 GET /api/annual-report/2026?tzOffset=480&topLimit=20"
+  ],
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failedRequests": [],
+  "externalFails": []
+}
