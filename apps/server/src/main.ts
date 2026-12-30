@@ -1,6 +1,7 @@
 import { Logger, RequestMethod, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import compression = require('compression');
 import * as express from 'express';
 import { existsSync, mkdirSync } from 'fs';
 import { join, resolve } from 'path';
@@ -15,6 +16,9 @@ installBigIntJsonSerialization();
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
   const app = await NestFactory.create(AppModule, { rawBody: false });
+
+  // gzip / br 响应压缩：书库分页等 JSON 响应体可缩小约 70-80%
+  app.use(compression());
 
   // Ensure JSON body parser handles UTF-8 correctly
   app.use(express.json({ limit: '50mb' }));

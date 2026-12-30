@@ -14,6 +14,7 @@
  *     0..1 position and jumps there.
  */
 import { getApiClient } from '@bookdock/api-client';
+import { PcmStreamEngine } from './streaming.ts';
 import type {
     BookLastReadPayload,
     Paragraph,
@@ -140,12 +141,6 @@ export interface TTSEventCallbacks {
   onError?: (err: Error) => void;
 }
 
-interface CachedAudio {
-  url: string;
-  audio: HTMLAudioElement;
-  loaded: boolean;
-}
-
 export class TTSManager {
   // 始终取当前全局 ApiClient：initApiClient() 会替换实例（登录、切换服务器地址），
   // 不能在构造时缓存，否则长生命周期的 TTS 单例会一直请求旧地址（如 localhost）。
@@ -156,8 +151,7 @@ export class TTSManager {
 
   private paragraphs: Paragraph[] = [];
   private currentIndex = 0;
-  private audio: HTMLAudioElement | null = null;
-  private cache = new Map<string, CachedAudio>();
+  private engine = new PcmStreamEngine();
   private state: TTSState = 'idle';
   private cb: TTSEventCallbacks = {};
   private progress: TTSProgress = {
@@ -181,10 +175,6 @@ export class TTSManager {
    *  (e.g. Reader-TTS) read back the most recent server-side state
    *  for resume UI. */
   private lastSavedProgress: TtsProgressPayload | null = null;
-  /** The ms offset within the current paragraph's audio where playback
-   *  should resume. Set by callers via play(startOffsetMs) and
-   *  consumed by playCurrent(). */
-  private pendingOffsetMs = 0;
   /** What is being played — survives page unmount so the global mini
    *  player can show it and navigate back to the right book. */
   private context: TTSPlaybackContext = {};
@@ -274,31 +264,19 @@ export class TTSManager {
   }
 
   setConfig(cfg: TTSConfig) {
-    // 音色/provider 变化时必须丢弃旧音频缓存，否则上一首/下一首会继续
-    // 播放旧音色的音频（缓存以段落 id 为 key，与音色无关）。
-    if (
-      (cfg.voiceId !== undefined && cfg.voiceId !== this.cfg.voiceId) ||
-      (cfg.provider !== undefined && cfg.provider !== this.cfg.provider)
-    ) {
-      this._clearCache();
-    }
     this.cfg = { ...this.cfg, ...cfg };
   }
   setProvider(p: string) {
-    if (this.cfg.provider !== p) {
-      this._clearCache();
-    }
+    if (this.cfg.provider === p) return;
     this.cfg.provider = p;
+    if (this.activeOverrides) this.activeOverrides = { ...this.activeOverrides, provider: p };
+    if (this._isActivePlayback()) void this._restartAtCurrent();
   }
   setVoice(voiceId: string) {
-    if (this.cfg.voiceId !== voiceId) {
-      this._clearCache();
-    }
+    if (this.cfg.voiceId === voiceId) return;
     this.cfg.voiceId = voiceId;
-  }
-  private _clearCache() {
-    this.cache.forEach((c) => { try { URL.revokeObjectURL(c.url); } catch { /* ignore */ } });
-    this.cache.clear();
+    if (this.activeOverrides) this.activeOverrides = { ...this.activeOverrides, voiceId };
+    if (this._isActivePlayback()) void this._restartAtCurrent();
   }
 
   /** Read the live configuration (bookId / provider / voice / rate /
@@ -307,17 +285,122 @@ export class TTSManager {
    *  into the manager. */
   getConfig(): TTSConfig { return { ...this.cfg }; }
   getCurrentOffsetMs(): number {
-    return this.audio ? Math.round(this.audio.currentTime * 1000) : 0;
+    return Math.round(this.engine.getCurrentOffsetSec() * 1000);
   }
   setRate(rate: number) {
-    this.cfg.rate = rate;
-    if (this.audio) this.audio.playbackRate = Math.max(0.25, Math.min(4, rate));
+    const clamped = Math.max(0.25, Math.min(4, rate));
+    if (this.cfg.rate === clamped) return;
+    this.cfg.rate = clamped;
+    if (this.activeOverrides) this.activeOverrides = { ...this.activeOverrides, rate: clamped };
+    if (this.state === 'playing' || this.state === 'loading') {
+      void this._restartAtCurrent();
+    }
   }
   setVolume(volume: number) {
-    this.cfg.volume = volume;
-    if (this.audio) this.audio.volume = Math.max(0, Math.min(1, volume));
+    const clamped = Math.max(0, Math.min(1, volume));
+    this.cfg.volume = clamped;
+    if (this.activeOverrides) this.activeOverrides = { ...this.activeOverrides, volume: clamped };
+    this.engine.setVolume(clamped);
   }
   setPlaybackRate(rate: number) { this.setRate(rate); }
+
+  private _isActivePlayback(): boolean {
+    return this.state === 'playing' || this.state === 'loading';
+  }
+
+  private _wsUrl(): string {
+    const base = this.api.serverBaseURL.replace(/\/+$/, '').replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:');
+    const token = this.api.getToken?.() || '';
+    return `${base}/ws/tts?token=${encodeURIComponent(token)}`;
+  }
+
+  private _engineCallbacks(): {
+    onStart: () => void;
+    onParagraphChange: (idx: number, text: string) => void;
+    onProgress: (info: any) => void;
+    onEnd: () => void;
+    onError: (err: Error) => void;
+  } {
+    return {
+      onStart: () => {
+        this.state = 'playing';
+        this.progress.isPlaying = true;
+        this.cb.onStart?.();
+        this._emit();
+      },
+      onParagraphChange: (idx: number, text: string) => {
+        this.currentIndex = idx;
+        this.progress.paragraphIndex = idx;
+        this.progress.currentText = text;
+        this.cb.onParagraphChange?.(idx, this.paragraphs[idx]);
+        this._emit();
+      },
+      onProgress: (info) => {
+        this.currentIndex = info.paragraphIndex;
+        this.progress.paragraphIndex = info.paragraphIndex;
+        this.progress.paragraphProgress = info.paragraphProgress;
+        this.progress.chapterProgress =
+          (info.paragraphIndex + info.paragraphProgress) / Math.max(1, this.paragraphs.length);
+        this.progress.currentText = this.paragraphs[info.paragraphIndex]?.text || '';
+        this.progress.isPlaying = this.state === 'playing';
+        this.cb.onProgress?.(this.progress);
+        this._emit();
+        const now = Date.now();
+        if (now - this.lastSaveAt > 5000) {
+          this.lastSaveAt = now;
+          void this.persistProgress();
+        }
+      },
+      onEnd: () => {
+        this.state = 'idle';
+        this.progress.isPlaying = false;
+        this.progress.paragraphProgress = 1;
+        this.progress.chapterProgress = 1;
+        this.cb.onEnd?.();
+        this._emit();
+        void this.persistProgress(true);
+      },
+      onError: (err: Error) => {
+        this.state = 'error';
+        this.progress.isPlaying = false;
+        this.cb.onError?.(err);
+        this._emit();
+      },
+    };
+  }
+
+  private async _startEngine(startIndex: number, startOffsetSec: number): Promise<void> {
+    const eff = this._effective();
+    this.progress.paragraphIndex = startIndex;
+    this.progress.paragraphProgress = 0;
+    this.progress.currentText = this.paragraphs[startIndex]?.text || '';
+    this.currentIndex = startIndex;
+    this.state = 'loading';
+    this.progress.isPlaying = false;
+    this.cb.onParagraphChange?.(startIndex, this.paragraphs[startIndex]);
+    this._emit();
+    await this.engine.play({
+      wsUrl: this._wsUrl(),
+      paragraphs: this.paragraphs.map((p) => p.text),
+      startIndex,
+      startOffsetSec,
+      config: {
+        provider: eff.provider || 'edge',
+        voiceId: eff.voiceId || '',
+        pitch: eff.pitch,
+        volume: eff.volume ?? 1,
+        rate: eff.rate ?? 1,
+      },
+      callbacks: this._engineCallbacks(),
+    });
+  }
+
+  private async _restartAtCurrent(): Promise<void> {
+    if (!this.paragraphs.length) return;
+    const idx = Math.max(0, Math.min(this.engine.getCurrentParagraphIndex(), this.paragraphs.length - 1));
+    const offsetSec = this.engine.getCurrentOffsetSec();
+    await this._startEngine(idx, offsetSec);
+  }
 
   async play(
     paragraphs: Paragraph[],
@@ -326,28 +409,22 @@ export class TTSManager {
     overrides?: TTSOverrides,
     startOffsetMs = 0,
   ): Promise<void> {
-    if (!paragraphs.length) {
+    if (!paragraphs.some((p) => (p.text || '').trim().length > 0)) {
       callbacks.onError?.(new Error('No paragraphs to play'));
       return;
     }
+    // 保留原始段落数组与索引（空段落由引擎跳过），避免进度索引与章节不一致。
     this.paragraphs = paragraphs;
     this.progress.totalParagraphs = paragraphs.length;
     this.cb = callbacks;
     this.currentIndex = Math.max(0, Math.min(startIndex, paragraphs.length - 1));
     this.activeOverrides = overrides || null;
-    this.pendingOffsetMs = Math.max(0, startOffsetMs);
-    // If the voice/provider changed, drop the cache so the new request
-    // goes through with the new audio URL.
-    if (overrides && (overrides.provider !== undefined || overrides.voiceId !== undefined)) {
-      this.cache.forEach((c) => { try { URL.revokeObjectURL(c.url); } catch { /* ignore */ } });
-      this.cache.clear();
-    }
-    await this.playCurrent();
+    await this._startEngine(this.currentIndex, Math.max(0, startOffsetMs) / 1000);
   }
 
-  resume(): void {
-    if (this.state === 'paused' && this.audio) {
-      this.audio.play().catch((e) => this.cb.onError?.(e as Error));
+  async resume(): Promise<void> {
+    if (this.state === 'paused') {
+      await this.engine.resume();
       this.state = 'playing';
       this.progress.isPlaying = true;
       this.cb.onResume?.();
@@ -356,8 +433,8 @@ export class TTSManager {
   }
 
   async pause(): Promise<void> {
-    if (this.state === 'playing' && this.audio) {
-      this.audio.pause();
+    if (this.state === 'playing') {
+      await this.engine.pause();
       this.state = 'paused';
       this.progress.isPlaying = false;
       this.cb.onPause?.();
@@ -367,16 +444,9 @@ export class TTSManager {
   }
 
   async stop(): Promise<void> {
-    this.detachAudioListeners(this.audio);
-    if (this.audio) {
-      this.audio.pause();
-      this.audio.currentTime = 0;
-    }
+    this.engine.stop();
     this.state = 'idle';
     this.progress.isPlaying = false;
-    this.cache.forEach((c) => { try { URL.revokeObjectURL(c.url); } catch { /* ignore */ } });
-    this.cache.clear();
-    this.audio = null;
     this.activeOverrides = null;
     this._emit();
     await this.persistProgress(true);
@@ -393,210 +463,10 @@ export class TTSManager {
   async jumpTo(paragraphIndex: number, fracInParagraph = 0): Promise<void> {
     if (!this.paragraphs.length) return;
     const idx = Math.max(0, Math.min(paragraphIndex, this.paragraphs.length - 1));
-    const wasPlaying = this.state === 'playing' || this.state === 'loading';
-    if (this.audio) this.audio.pause();
-    this.currentIndex = idx;
-    await this.playCurrent(wasPlaying);
-    if (this.audio && fracInParagraph > 0) {
-      const dur = this.audio.duration;
-      if (Number.isFinite(dur) && dur > 0) {
-        this.audio.currentTime = dur * fracInParagraph;
-      }
-    }
-  }
-
-  private async playCurrent(autoAdvance = true): Promise<void> {
-    if (this.currentIndex >= this.paragraphs.length) {
-      this.state = 'idle';
-      this.progress.isPlaying = false;
-      this.cb.onEnd?.();
-      this._emit();
-      return;
-    }
-    const para = this.paragraphs[this.currentIndex];
-    this.progress.paragraphIndex = this.currentIndex;
-    this.progress.currentText = para.text;
-    this.cb.onParagraphChange?.(this.currentIndex, para);
-
-    const eff = this._effective();
-
-    // Split paragraph text into ≤ 2500-char chunks (server's hard cap is
-    // 3000, we leave headroom for UTF-8 expansion / SSML overhead).
-    const chunks = splitForTts(para.text, 2500);
-    if (chunks.length === 0) {
-      this.cb.onError?.(new Error('Paragraph is empty'));
-      return;
-    }
-
-    this.state = 'loading';
-    this._emit();
-    const audios: HTMLAudioElement[] = [];
-    try {
-      for (let i = 0; i < chunks.length; i++) {
-        const chunk = chunks[i];
-        const chunkParaId = chunks.length > 1 ? `${para.id}#${i}` : para.id;
-        let entry = this.cache.get(chunkParaId);
-        if (!entry) {
-          const r = await this.api.synthesizeParagraph({
-            bookId: this.cfg.bookId,
-            paragraphId: chunkParaId,
-            text: chunk,
-            provider: eff.provider,
-            voice: eff.voiceId,
-            rate: eff.rate,
-            pitch: eff.pitch,
-            volume: eff.volume,
-          } as SynthesizeParagraphRequest);
-          if (!r.success || !r.data) throw new Error(r.error || 'synthesize failed');
-          const audio = new Audio();
-          audio.preload = 'auto';
-          const audioUrl = r.data.url.startsWith('http') ? r.data.url : `${this.api.serverBaseURL}${r.data.url}`;
-          audio.src = audioUrl;
-          audio.playbackRate = eff.rate ?? 1.0;
-          audio.volume = eff.volume ?? 1.0;
-          entry = { url: audioUrl, audio, loaded: false };
-          this.cache.set(chunkParaId, entry);
-          await new Promise<void>((resolve, reject) => {
-            const onCanPlay = () => { audio.removeEventListener('canplaythrough', onCanPlay); audio.removeEventListener('error', onErr); resolve(); };
-            const onErr = () => { audio.removeEventListener('canplaythrough', onCanPlay); audio.removeEventListener('error', onErr); reject(new Error('audio load failed')); };
-            audio.addEventListener('canplaythrough', onCanPlay);
-            audio.addEventListener('error', onErr);
-            audio.load();
-          });
-          entry.loaded = true;
-        } else {
-          // Ensure cached audio reflects the latest rate / volume settings
-          entry.audio.playbackRate = eff.rate ?? 1.0;
-          entry.audio.volume = eff.volume ?? 1.0;
-        }
-        audios.push(entry.audio);
-      }
-    } catch (err) {
-      this.state = 'error';
-      this.cb.onError?.(err as Error);
-      this._emit();
-      return;
-    }
-
-    this.state = 'playing';
-    this.progress.isPlaying = true;
-    this.cb.onStart?.();
-    this._emit();
-    this.audio = audios[0];
-    this.attachAudioListeners(autoAdvance);
-    try {
-      await this.audio.play();
-      // Resume from a specific position within the first chunk's audio.
-      // Used by play(startOffsetMs) when restoring server-side progress.
-      if (this.pendingOffsetMs > 0) {
-        const dur = this.audio.duration;
-        if (Number.isFinite(dur) && dur > 0) {
-          this.audio.currentTime = Math.min(this.pendingOffsetMs / 1000, dur);
-        }
-        this.pendingOffsetMs = 0;
-      }
-    } catch (err) {
-      this.cb.onError?.(err as Error);
-      return;
-    }
-    // Chain chunks: each chunk (except the last) plays the next on ended.
-    // The last chunk relies on attachAudioListeners(autoAdvance) to move
-    // to the next paragraph, so we must NOT add another ended listener.
-    for (let i = 1; i < audios.length; i++) {
-      const prev = audios[i - 1];
-      const next = audios[i];
-      // prev is not the last chunk, so detach its paragraph-advance listener
-      // and replace with a chunk-chain listener.
-      prev.removeEventListener('ended', this._onEnded);
-      prev.addEventListener('ended', () => {
-        this.detachAudioListeners(this.audio);
-        this.audio = next;
-        this.attachAudioListeners(autoAdvance);
-        next.play().catch((e) => this.cb.onError?.(e as Error));
-      }, { once: true });
-    }
-
-    this.prefetch(this.currentIndex + 1);
-    await this.persistProgress();
-  }
-
-  private _onTimeUpdate = () => {
-    const audio = this.audio;
-    if (!audio) return;
-    const dur = audio.duration;
-    const cur = audio.currentTime;
-    this.progress.paragraphProgress = Number.isFinite(dur) && dur > 0 ? cur / dur : 0;
-    this.progress.chapterProgress = (this.currentIndex + this.progress.paragraphProgress) / Math.max(1, this.paragraphs.length);
-    this.cb.onProgress?.(this.progress);
-    this._emit();
-    const now = Date.now();
-    if (now - this.lastSaveAt > 5000) {
-      this.lastSaveAt = now;
-      void this.persistProgress();
-    }
-  };
-
-  private _onEnded = () => {
-    this.currentIndex += 1;
-    if (this.currentIndex >= this.paragraphs.length) {
-      this.state = 'idle';
-      this.progress.isPlaying = false;
-      this.cb.onEnd?.();
-      this._emit();
-      void this.persistProgress(true);
-      return;
-    }
-    this.playCurrent(true).catch((e) => this.cb.onError?.(e as Error));
-  };
-
-  private _onError = () => {
-    this.state = 'error';
-    this.cb.onError?.(new Error('Audio playback error'));
-    this._emit();
-  };
-
-  private attachAudioListeners(autoAdvance: boolean) {
-    if (!this.audio) return;
-    const audio = this.audio;
-    audio.addEventListener('timeupdate', this._onTimeUpdate);
-    if (autoAdvance) {
-      audio.addEventListener('ended', this._onEnded);
-    }
-    audio.addEventListener('error', this._onError);
-  }
-
-  private detachAudioListeners(audio: HTMLAudioElement | null) {
-    if (!audio) return;
-    audio.removeEventListener('timeupdate', this._onTimeUpdate);
-    audio.removeEventListener('ended', this._onEnded);
-    audio.removeEventListener('error', this._onError);
-  }
-
-  private async prefetch(idx: number) {
-    if (idx >= this.paragraphs.length) return;
     const para = this.paragraphs[idx];
-    const eff = this._effective();
-    try {
-      const r = await this.api.synthesizeParagraph({
-        bookId: this.cfg.bookId,
-        paragraphId: para.id,
-        text: para.text,
-        provider: eff.provider,
-        voice: eff.voiceId,
-        rate: eff.rate,
-        pitch: eff.pitch,
-        volume: eff.volume,
-      } as SynthesizeParagraphRequest);
-      if (!r.success || !r.data) return;
-      const audio = new Audio();
-      audio.preload = 'auto';
-      const audioUrl = r.data.url.startsWith('http') ? r.data.url : `${this.api.serverBaseURL}${r.data.url}`;
-      audio.src = audioUrl;
-      audio.load();
-      this.cache.set(para.id, { url: audioUrl, audio, loaded: false });
-    } catch {
-      // Prefetch failures are non-fatal.
-    }
+    // Estimate the target offset inside the paragraph from its character count.
+    const estSec = Math.max(0.4, (para.text || '').length / 4.2);
+    await this._startEngine(idx, Math.max(0, Math.min(1, fracInParagraph)) * estSec);
   }
 
   /** Merge `cfg` with `activeOverrides` (overrides win). */
@@ -610,7 +480,7 @@ export class TTSManager {
       bookId: this.cfg.bookId,
       chapterIndex: this.cfg.chapterIndex ?? 0,
       paragraphIndex: this.currentIndex,
-      audioOffsetMs: this.audio ? Math.round(this.audio.currentTime * 1000) : 0,
+      audioOffsetMs: this.getCurrentOffsetMs(),
       voice: this.cfg.voiceId,
       provider: this.cfg.provider,
       totalParagraphs: this.paragraphs.length,

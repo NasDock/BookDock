@@ -160,6 +160,15 @@ export class BookQueryDto {
   @IsString()
   @IsOptional()
   order?: 'asc' | 'desc' = 'desc';
+
+  @ApiPropertyOptional({
+    default: 'full',
+    enum: ['full', 'summary'],
+    description: '响应字段粒度：full 完整字段；summary 书库列表精简字段（省略 description / metadata 等大字段）',
+  })
+  @IsIn(['full', 'summary'])
+  @IsOptional()
+  fields?: 'full' | 'summary' = 'full';
 }
 
 export class BookResponseDto {

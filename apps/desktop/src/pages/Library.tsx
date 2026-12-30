@@ -71,10 +71,14 @@ function getBookGradient(title: string): string {
   return gradients[Math.abs(hash) % gradients.length];
 }
 
-const BookCard: React.FC<{ book: Book; onSelect: () => void }> = ({
+// memo 化：200 条列表在搜索输入等父组件重渲染时不重复渲染未变化的卡片
+const BookCard = React.memo(function BookCard({
   book,
   onSelect,
-}) => {
+}: {
+  book: Book;
+  onSelect: (book: Book) => void;
+}) {
   const nasBook = book as BookWithSource;
   const isNas = !!nasBook._sourceId;
   const progress = book.readingProgress ?? 0;
@@ -90,7 +94,7 @@ const BookCard: React.FC<{ book: Book; onSelect: () => void }> = ({
   return (
     <div
       className="group cursor-pointer"
-      onClick={onSelect}
+      onClick={() => onSelect(book)}
     >
       {/* Cover */}
       <div className="aspect-[2/3] rounded-xl overflow-hidden relative shadow-sm group-hover:shadow-md transition-shadow">
@@ -98,6 +102,8 @@ const BookCard: React.FC<{ book: Book; onSelect: () => void }> = ({
           <img
             src={coverSrc}
             alt={book.title}
+            loading="lazy"
+            decoding="async"
             className="w-full h-full object-cover"
             onError={() => setCoverError(true)}
           />
@@ -154,9 +160,15 @@ const BookCard: React.FC<{ book: Book; onSelect: () => void }> = ({
       </div>
     </div>
   );
-};
+});
 
-const BookListItem: React.FC<{ book: Book; onSelect: () => void }> = ({ book, onSelect }) => {
+const BookListItem = React.memo(function BookListItem({
+  book,
+  onSelect,
+}: {
+  book: Book;
+  onSelect: (book: Book) => void;
+}) {
   const progress = book.readingProgress ?? 0;
   const statusText = progress === 0 ? "未读" : progress >= 100 ? "已读完" : "在读";
   const statusColor = progress === 0
@@ -170,7 +182,7 @@ const BookListItem: React.FC<{ book: Book; onSelect: () => void }> = ({ book, on
   return (
     <div
       className="flex items-center gap-4 py-4 cursor-pointer group hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors -mx-4 px-4 rounded-lg"
-      onClick={onSelect}
+      onClick={() => onSelect(book)}
     >
       {/* Cover */}
       <div className="w-12 h-16 rounded-lg overflow-hidden flex-shrink-0 shadow-sm">
@@ -178,6 +190,8 @@ const BookListItem: React.FC<{ book: Book; onSelect: () => void }> = ({ book, on
           <img
             src={coverSrc}
             alt={book.title}
+            loading="lazy"
+            decoding="async"
             className="w-full h-full object-cover"
             onError={() => setCoverError(true)}
           />
@@ -216,7 +230,7 @@ const BookListItem: React.FC<{ book: Book; onSelect: () => void }> = ({ book, on
       </span>
     </div>
   );
-};
+});
 
 export default function Library() {
   const navigate = useNavigate();
@@ -258,32 +272,35 @@ export default function Library() {
 
   const isLocalMode = selectedSourceId === "all";
 
+  // 文本搜索输入做 300ms 防抖；格式/进度/排序切换立即生效
+  const [debouncedSearch, setDebouncedSearch] = useState(searchQuery);
+  const [debouncedAuthor, setDebouncedAuthor] = useState(authorSearch);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery), 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedAuthor(authorSearch), 300);
+    return () => clearTimeout(timer);
+  }, [authorSearch]);
+
   // 本地书库查询条件（全部下推服务端：搜索/格式/进度筛选/排序）
   const libraryQuery = useMemo<LibraryBookQuery>(
     () => ({
-      search: searchQuery,
-      author: authorSearch,
+      search: debouncedSearch,
+      author: debouncedAuthor,
       format: filterFormat,
       progress: filterProgress,
       sortBy,
       order: sortOrder,
     }),
-    [searchQuery, authorSearch, filterFormat, filterProgress, sortBy, sortOrder],
+    [debouncedSearch, debouncedAuthor, filterFormat, filterProgress, sortBy, sortOrder],
   );
 
-  // 条件变化时从第一页重新加载（文本输入做 300ms 防抖）
-  const libraryLoadedOnceRef = useRef(false);
+  // 首次进入与条件变化时从第一页重新加载
   useEffect(() => {
-    if (!isLocalMode) {
-      libraryLoadedOnceRef.current = false;
-      return;
-    }
-    const delay = libraryLoadedOnceRef.current ? 300 : 0;
-    libraryLoadedOnceRef.current = true;
-    const timer = setTimeout(() => {
-      void fetchLibraryBooks(libraryQuery);
-    }, delay);
-    return () => clearTimeout(timer);
+    if (!isLocalMode) return;
+    void fetchLibraryBooks(libraryQuery);
   }, [isLocalMode, libraryQuery, fetchLibraryBooks]);
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -536,9 +553,12 @@ export default function Library() {
     // Search is reactive via searchQuery state
   };
 
-  const handleBookSelect = (book: Book) => {
-    navigate(`/book/${book.id}/detail`);
-  };
+  const handleBookSelect = useCallback(
+    (book: Book) => {
+      navigate(`/book/${book.id}/detail`);
+    },
+    [navigate],
+  );
 
   const toggleSortOrder = () => {
     setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"));
@@ -792,14 +812,14 @@ export default function Library() {
               <BookCard
                 key={book.id}
                 book={book}
-                onSelect={() => handleBookSelect(book)}
+                onSelect={handleBookSelect}
               />
             ))}
           </div>
         ) : (
           <div className="divide-y divide-gray-100 dark:divide-gray-800">
             {displayBooks.map((book) => (
-              <BookListItem key={book.id} book={book} onSelect={() => handleBookSelect(book)} />
+              <BookListItem key={book.id} book={book} onSelect={handleBookSelect} />
             ))}
           </div>
         )}

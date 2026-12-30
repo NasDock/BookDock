@@ -563,9 +563,11 @@ export struct TTSScreen {
     }
     const player: TTSPlayer = TTSPlayer.shared();
     if (this.isPlaying || player.state === TTSPlayerState.PAUSED) {
-      // 播放中或已暂停 → 停止当前并播新段
-      void player.stop();
-      void this.playParagraph(idx);
+      // 播放中或已暂停 → 先停当前再播新段（避免 stop 清理与 play 初始化的竞态）
+      void (async (): Promise<void> => {
+        await player.stop();
+        await this.playParagraph(idx);
+      })();
     } else {
       // 空闲 → 只切索引 + 持久化
       this.currentParagraph = idx;

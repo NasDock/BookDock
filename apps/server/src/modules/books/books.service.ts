@@ -1073,7 +1073,9 @@ export class BooksService implements OnModuleInit {
       progress,
       sortBy = 'createdAt',
       order = 'desc',
+      fields = 'full',
     } = query;
+    const summary = fields === 'summary';
     const safePage = Math.max(1, page);
     const safeLimit = Math.min(Math.max(1, limit), 200);
     const skip = (safePage - 1) * safeLimit;
@@ -1167,7 +1169,7 @@ export class BooksService implements OnModuleInit {
     );
 
     return {
-      books: books.map((b) => this.toBookResponse(b, progressMap.get(b.id))),
+      books: books.map((b) => this.toBookResponse(b, progressMap.get(b.id), summary)),
       total,
       page: safePage,
       limit: safeLimit,
@@ -1650,13 +1652,37 @@ export class BooksService implements OnModuleInit {
     return this.findOne(bookId);
   }
 
-  private toBookResponse(book: any, progress?: any): BookResponseDto & { fileType: string; addedAt: Date } {
+  private toBookResponse(book: any, progress?: any, summary = false) {
     const authors = book.bookAuthors?.map((ba: any) => ({
       id: ba.author.id,
       name: ba.author.name,
       nameSort: ba.author.nameSort,
       avatarUrl: ba.author.avatarUrl,
     })) || [];
+
+    // 书库列表精简模式（fields=summary）：省略 description / metadata 等大字段，
+    // 200 条/页的响应体可缩小一个数量级；详情、搜索等仍返回完整字段。
+    if (summary) {
+      return {
+        id: book.id,
+        title: book.title,
+        author: book.author || undefined,
+        authors: authors.length > 0 ? authors : undefined,
+        language: book.language,
+        format: book.format,
+        fileType: book.format,
+        filePath: book.filePath,
+        fileSize: book.fileSize ? Number(book.fileSize) : undefined,
+        coverUrl: book.coverUrl || undefined,
+        createdAt: book.createdAt,
+        addedAt: book.createdAt,
+        updatedAt: book.updatedAt,
+        tags: book.bookTags?.map((bt: any) => bt.tag.name) || [],
+        readingProgress: progress ? progress.progressPct : undefined,
+        currentPage: progress ? progress.currentChapter : undefined,
+        lastReadAt: progress ? progress.lastReadAt : undefined,
+      } as any;
+    }
 
     return {
       id: book.id,

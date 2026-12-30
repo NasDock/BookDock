@@ -113,6 +113,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fastapi \
     uvicorn \
     pydantic \
+    imageio-ffmpeg \
     && npm install -g prisma@5.22.0
 
 # Copy deployed server (self-contained with all deps)
