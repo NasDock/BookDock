@@ -1,0 +1,289 @@
+{
+  "ranAt": "2026-12-29T16:55:43.704Z",
+  "app": "http://localhost:4173",
+  "api": "http://localhost:18088/api",
+  "chromium": "/Users/yanshili/Library/Caches/ms-playwright/chromium-1259/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+  "total": 16,
+  "passed": 16,
+  "failed": 0,
+  "checks": [
+    {
+      "id": "A1",
+      "name": "mini 播放器在详情页底部出现（返回后播放不中断）",
+      "pass": true,
+      "detail": "barHeight=67ms=1450"
+    },
+    {
+      "id": "A2",
+      "name": "mini 播放器文案包含书名「三体」与章节名",
+      "pass": true,
+      "detail": "三体· 第一章 科学边界 汪淼觉得，来找他的这四个人是一个奇怪的组合：警察、军官、物理学家。"
+    },
+    {
+      "id": "A3",
+      "name": "mini 播放器渲染封面 <img> 且 src 指向书封地址",
+      "pass": true,
+      "detail": "http://localhost:18088/covers/santi.svg"
+    },
+    {
+      "id": "A4",
+      "name": "封面图片实际加载成功（naturalWidth > 0，无破图）",
+      "pass": true,
+      "detail": "natural=300x420"
+    },
+    {
+      "id": "A5",
+      "name": "封面上视觉尺寸为 36×48（3:4 书封缩略图）",
+      "pass": true,
+      "detail": "{\"w\":36,\"h\":48}"
+    },
+    {
+      "id": "A6",
+      "name": "有封面时不显示耳机占位图标",
+      "pass": true,
+      "detail": "hasFallback=false"
+    },
+    {
+      "id": "A7",
+      "name": "mini 播放器提供 暂停/停止播放 两个控制按钮",
+      "pass": true,
+      "detail": "[\"暂停\",\"停止播放\"]"
+    },
+    {
+      "id": "A8",
+      "name": "点击 mini 暂停按钮后切换为「播放」按钮",
+      "pass": true,
+      "detail": "[\"播放\",\"停止播放\"]"
+    },
+    {
+      "id": "A9",
+      "name": "点击 mini 跳回听书页且保持播放中（听书页不显示 mini）",
+      "pass": true,
+      "detail": "tts-play aria-label=暂停"
+    },
+    {
+      "id": "A10",
+      "name": "点击停止播放后 mini 播放器关闭",
+      "pass": true,
+      "detail": "mini detached"
+    },
+    {
+      "id": "A11",
+      "name": "场景 A 无 pageerror / 无异常 console.error",
+      "pass": true,
+      "detail": "page=0 console=0"
+    },
+    {
+      "id": "B1",
+      "name": "无封面书籍：mini 播放器不渲染 <img>",
+      "pass": true,
+      "detail": "hasImg=false"
+    },
+    {
+      "id": "B2",
+      "name": "无封面书籍：回退显示耳机占位图标",
+      "pass": true,
+      "detail": "hasFallback=true"
+    },
+    {
+      "id": "B3",
+      "name": "无封面书籍：标题与章节文案正常",
+      "pass": true,
+      "detail": "没有封面的书· 第一章 科学边界 汪淼觉得，来找他的这四个人是一个奇怪的组合：警察、军官、物理学家。"
+    },
+    {
+      "id": "C1",
+      "name": "封面 404 后 <img> 被移除并回退为耳机占位图标",
+      "pass": true,
+      "detail": "{\"hasImg\":false,\"fallback\":true}"
+    },
+    {
+      "id": "C2",
+      "name": "封面 404 场景无 pageerror / 无异常 console.error（404 请求本身除外）",
+      "pass": true,
+      "detail": "page=0 console=4"
+    }
+  ],
+  "scenarios": {
+    "A": {
+      "snap": {
+        "text": "三体· 第一章 科学边界 汪淼觉得，来找他的这四个人是一个奇怪的组合：警察、军官、物理学家。",
+        "hasImg": true,
+        "imgSrc": "http://localhost:18088/covers/santi.svg",
+        "imgComplete": true,
+        "naturalWidth": 300,
+        "naturalHeight": 420,
+        "imgBox": {
+          "w": 36,
+          "h": 48
+        },
+        "barHeight": 67,
+        "hasFallbackIcon": false,
+        "buttons": [
+          "暂停",
+          "停止播放"
+        ]
+      },
+      "errors": {
+        "console": [
+          "Failed to load resource: the server responded with a status of 404 (Not Found)"
+        ],
+        "page": [],
+        "failed": []
+      },
+      "checks": [
+        {
+          "id": "A1",
+          "name": "mini 播放器在详情页底部出现（返回后播放不中断）",
+          "pass": true,
+          "detail": "barHeight=67ms=1450"
+        },
+        {
+          "id": "A2",
+          "name": "mini 播放器文案包含书名「三体」与章节名",
+          "pass": true,
+          "detail": "三体· 第一章 科学边界 汪淼觉得，来找他的这四个人是一个奇怪的组合：警察、军官、物理学家。"
+        },
+        {
+          "id": "A3",
+          "name": "mini 播放器渲染封面 <img> 且 src 指向书封地址",
+          "pass": true,
+          "detail": "http://localhost:18088/covers/santi.svg"
+        },
+        {
+          "id": "A4",
+          "name": "封面图片实际加载成功（naturalWidth > 0，无破图）",
+          "pass": true,
+          "detail": "natural=300x420"
+        },
+        {
+          "id": "A5",
+          "name": "封面上视觉尺寸为 36×48（3:4 书封缩略图）",
+          "pass": true,
+          "detail": "{\"w\":36,\"h\":48}"
+        },
+        {
+          "id": "A6",
+          "name": "有封面时不显示耳机占位图标",
+          "pass": true,
+          "detail": "hasFallback=false"
+        },
+        {
+          "id": "A7",
+          "name": "mini 播放器提供 暂停/停止播放 两个控制按钮",
+          "pass": true,
+          "detail": "[\"暂停\",\"停止播放\"]"
+        },
+        {
+          "id": "A8",
+          "name": "点击 mini 暂停按钮后切换为「播放」按钮",
+          "pass": true,
+          "detail": "[\"播放\",\"停止播放\"]"
+        },
+        {
+          "id": "A9",
+          "name": "点击 mini 跳回听书页且保持播放中（听书页不显示 mini）",
+          "pass": true,
+          "detail": "tts-play aria-label=暂停"
+        },
+        {
+          "id": "A10",
+          "name": "点击停止播放后 mini 播放器关闭",
+          "pass": true,
+          "detail": "mini detached"
+        },
+        {
+          "id": "A11",
+          "name": "场景 A 无 pageerror / 无异常 console.error",
+          "pass": true,
+          "detail": "page=0 console=0"
+        }
+      ]
+    },
+    "B": {
+      "snap": {
+        "text": "没有封面的书· 第一章 科学边界 汪淼觉得，来找他的这四个人是一个奇怪的组合：警察、军官、物理学家。",
+        "hasImg": false,
+        "imgSrc": null,
+        "imgComplete": null,
+        "naturalWidth": null,
+        "naturalHeight": null,
+        "imgBox": null,
+        "barHeight": 67,
+        "hasFallbackIcon": true,
+        "buttons": [
+          "暂停",
+          "停止播放"
+        ]
+      },
+      "errors": {
+        "console": [
+          "Failed to load resource: the server responded with a status of 404 (Not Found)"
+        ],
+        "page": [],
+        "failed": []
+      },
+      "checks": [
+        {
+          "id": "B1",
+          "name": "无封面书籍：mini 播放器不渲染 <img>",
+          "pass": true,
+          "detail": "hasImg=false"
+        },
+        {
+          "id": "B2",
+          "name": "无封面书籍：回退显示耳机占位图标",
+          "pass": true,
+          "detail": "hasFallback=true"
+        },
+        {
+          "id": "B3",
+          "name": "无封面书籍：标题与章节文案正常",
+          "pass": true,
+          "detail": "没有封面的书· 第一章 科学边界 汪淼觉得，来找他的这四个人是一个奇怪的组合：警察、军官、物理学家。"
+        }
+      ]
+    },
+    "C": {
+      "snap": {
+        "text": "封面加载失败的书· 第一章 科学边界 汪淼觉得，来找他的这四个人是一个奇怪的组合：警察、军官、物理学家。",
+        "hasImg": false,
+        "imgSrc": null,
+        "imgComplete": null,
+        "naturalWidth": null,
+        "naturalHeight": null,
+        "imgBox": null,
+        "barHeight": 67,
+        "hasFallbackIcon": true,
+        "buttons": [
+          "暂停",
+          "停止播放"
+        ]
+      },
+      "errors": {
+        "console": [
+          "Failed to load resource: the server responded with a status of 404 (Not Found)",
+          "Failed to load resource: the server responded with a status of 404 (Not Found)",
+          "Failed to load resource: the server responded with a status of 404 (Not Found)",
+          "Failed to load resource: the server responded with a status of 404 (Not Found)"
+        ],
+        "page": [],
+        "failed": []
+      },
+      "checks": [
+        {
+          "id": "C1",
+          "name": "封面 404 后 <img> 被移除并回退为耳机占位图标",
+          "pass": true,
+          "detail": "{\"hasImg\":false,\"fallback\":true}"
+        },
+        {
+          "id": "C2",
+          "name": "封面 404 场景无 pageerror / 无异常 console.error（404 请求本身除外）",
+          "pass": true,
+          "detail": "page=0 console=4"
+        }
+      ]
+    }
+  }
+}

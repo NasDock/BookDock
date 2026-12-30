@@ -292,10 +292,11 @@
   box-shadow: var(--dock-shadow), 0 1px 0 var(--dock-inset) inset;
 }
 .tts-art {
-  width: 48px;
+  width: 36px;
   height: 48px;
-  border-radius: 12px;
+  border-radius: 10px;
   flex: none;
+  overflow: hidden;
   background: var(--cover-grad);
   display: flex;
   align-items: center;
@@ -306,6 +307,12 @@
   color: var(--cover-ink);
   box-shadow: 0 8px 18px -10px rgba(60, 35, 15, 0.6),
     0 0 0 1px rgba(255, 255, 255, 0.18) inset;
+}
+.tts-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .tts-info {
   min-width: 0;
