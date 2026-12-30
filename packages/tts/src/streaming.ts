@@ -60,6 +60,8 @@ interface StreamJob {
   /** ctx.currentTime where all currently scheduled audio ends. */
   scheduledEnd: number;
   bufferedAudibleSec: number;
+  /** 断流顺延时间线时记录的已播位置下限（源音频秒），保证进度/偏移单调不回退。 */
+  playedFloorSec: number;
   /** Full paragraph duration in seconds once `end` received. */
   totalDurationSec: number | null;
   ended: boolean;
@@ -133,11 +135,22 @@ export class PcmStreamEngine {
     if (!job || job.timelineStart === null || !this.ctx) {
       return job ? job.offsetSec : 0;
     }
-    const now = this.ctx.currentTime;
-    const elapsed = Math.max(0, (now - job.timelineStart) * job.rate);
-    const total = job.totalDurationSec;
-    const val = job.offsetSec + elapsed;
-    return total ? Math.min(total, val) : val;
+    return this.playedSec(job, this.ctx.currentTime);
+  }
+
+  /**
+   * 该段落当前实际可播的音频位置（源音频秒，含续播偏移）。
+   * 只累计已调度到时间线的区间 [timelineStart, scheduledEnd]，且不低于断流前
+   * 已播到的位置：断流（underrun）时进度冻结而不是超前，恢复后不回跳。
+   */
+  private playedSec(job: StreamJob, now: number): number {
+    if (job.timelineStart === null) return job.offsetSec;
+    const audibleSpan = Math.max(0, job.scheduledEnd - job.timelineStart);
+    const delta = Math.max(0, Math.min(now - job.timelineStart, audibleSpan));
+    let val = job.offsetSec + delta * job.rate;
+    if (val < job.playedFloorSec) val = job.playedFloorSec;
+    if (job.totalDurationSec !== null) val = Math.min(job.totalDurationSec, val);
+    return val;
   }
 
   setVolume(volume: number): void {
@@ -283,6 +296,7 @@ export class PcmStreamEngine {
       timelineStart: null,
       scheduledEnd: 0,
       bufferedAudibleSec: 0,
+      playedFloorSec: 0,
       totalDurationSec: null,
       ended: false,
       accepting: true,
@@ -431,6 +445,8 @@ export class PcmStreamEngine {
       } else if (job.scheduledEnd < now + 0.01) {
         // Underrun: synthesis/network fell behind playback. Shift this job's
         // timeline forward by the gap so progress stays consistent.
+        const playedSoFar = job.offsetSec + (job.scheduledEnd - job.timelineStart) * job.rate;
+        if (playedSoFar > job.playedFloorSec) job.playedFloorSec = playedSoFar;
         const gap = now + 0.02 - job.scheduledEnd;
         job.timelineStart += gap;
         job.scheduledEnd += gap;
@@ -535,14 +551,12 @@ export class PcmStreamEngine {
   }
 
   private emitProgressFor(job: StreamJob, now: number): void {
-    let elapsed = job.offsetSec;
-    if (job.timelineStart !== null) {
-      elapsed += Math.max(0, (now - job.timelineStart) * job.rate);
-    }
+    const elapsed = this.playedSec(job, now);
+    // 注意：估算总长不能把 elapsed 算进来——断流且 end 未到时 elapsed 会冻结
+    // 在已缓冲位置，若用 elapsed 当总长会让进度显示 100%。
     const guessTotal = Math.max(
       estimateDurationSec(job.text),
       job.offsetSec + job.bufferedAudibleSec,
-      elapsed,
     );
     const total = job.totalDurationSec ?? guessTotal;
     const progress = total > 0 ? Math.max(0, Math.min(1, elapsed / total)) : 0;
